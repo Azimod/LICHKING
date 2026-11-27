@@ -152,8 +152,8 @@ public:
         CraftSkill, CraftPick, CraftMake, CraftAll, CraftStop, CraftItem,
         CraftHaveMats,   // 6.90: the "have materials" filter
         RollVote,    // 6.88: arg = kRollPass / kRollNeed / kRollGreed for the first roll waiting
-        AchievementFilter, AchievementFilterNext, MountSummon,
-        PveSubmenu, PvePick, PveRole, PveQueue, PveLeave, BgQueue,
+        AchievementFilter, AchievementFilterNext, AchievementPick, MountSummon,
+        PveSubmenu, PvePick, PveRole, PveQueue, PveLeave, BgQueue, BgLeave,
         LfgAccept, LfgReject, BattlegroundEnter, BattlegroundHide,
         ItemCard,    // 6.91: arg = item entry: the item's mini window over whatever is open
         CardClose,   // 6.91: a tap anywhere closes it
@@ -391,7 +391,7 @@ private:
     void cycleBagFilter(const w3n::GameSession& g);
     int subBags_ = 0, subSpells_ = 0, subSocial_ = 0, subSettings_ = 0;
     int chatChannel_ = 0, chatScroll_ = 0;
-    int achievementFilter_ = 0, achievementFilterIndex_ = 0;
+    int achievementFilter_ = 0, achievementFilterIndex_ = 0, selectedAchievement_ = 0;
     int selectedPveId_ = 0, pveSubmenu_ = 0;
     uint32_t lfgRoles_ = 8;
     bool phrases_ = false;

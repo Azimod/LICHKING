@@ -262,8 +262,10 @@ int main() {
     const char* activityPath = "/tmp/w3d_activity_tables_test.txt";
     FILE* activityFile = std::fopen(activityPath, "wb");
     assert(activityFile);
-    std::fputs("A\t100\t1\t0\tFirst\tDescription\t10\t5\n"
+    std::fputs("C\t1\t0\tGeneral\n"
+               "A\t100\t1\t0\tFirst\tDescription\t10\t5\n"
                "A\t101\t1\t0\tSecond\tDescription\t5\t6\n"
+               "K\t7001\t100\t4\tComplete four actions\n"
                "D\t258\tThe Nexus\t70\t72\t1\t576\n"
                "B\t1\tAlterac Valley\t51\t60\t30\n", activityFile);
     std::fclose(activityFile);
@@ -280,11 +282,17 @@ int main() {
 
     Writer allAchievements;
     allAchievements.u32(100); allAchievements.u32(1234); allAchievements.u32(0xFFFFFFFFu);
-    allAchievements.u32(7001); allAchievements.packedGuid(4); allAchievements.packedGuid(playerGuid);
+    allAchievements.u32(7001); allAchievements.u64(4); allAchievements.packedGuid(playerGuid);
     allAchievements.u32(0); allAchievements.u32(1234); allAchievements.u32(5); allAchievements.u32(6);
     allAchievements.u32(0xFFFFFFFFu);
     assert(activities.handle(0x47D, allAchievements.b, 2600));
     assert(activities.completedAchievements.count(100) && activities.achievementCriteria[7001] == 4);
+    Writer criteriaUpdate;
+    criteriaUpdate.u32(7001); criteriaUpdate.u64(9); criteriaUpdate.packedGuid(playerGuid);
+    criteriaUpdate.u32(0); criteriaUpdate.u32(1236); criteriaUpdate.u32(5); criteriaUpdate.u32(6);
+    assert(activities.handle(0x46A, criteriaUpdate.b, 2650) && activities.achievementCriteria[7001] == 9);
+    assert(activities.achievements.categoryName(1) == "General");
+    assert(activities.achievements.criteria().size() == 1 && activities.achievements.criteria()[0].quantity == 4);
 
     Writer earnedAchievement;
     earnedAchievement.packedGuid(playerGuid); earnedAchievement.u32(101); earnedAchievement.u32(1235); earnedAchievement.u32(1);
@@ -351,5 +359,24 @@ int main() {
     battlefieldActive.u32(1000); battlefieldActive.u32(500); battlefieldActive.u8(1);
     assert(activities.handle(0x2D4, battlefieldActive.b, 3500));
     assert(!activities.battleground.ready && activities.battleground.mapId == 30);
+    Writer battlefieldQueued;
+    battlefieldQueued.u32(0); battlefieldQueued.u64(0x1020304050ull);
+    battlefieldQueued.u8(51); battlefieldQueued.u8(60); battlefieldQueued.u32(0); battlefieldQueued.u8(0);
+    battlefieldQueued.u32(1); battlefieldQueued.u32(0); battlefieldQueued.u32(0);
+    assert(activities.handle(0x2D4, battlefieldQueued.b, 3550) && activities.battleground.queued);
+    activities.battlefieldPort(false, 3600);
+    assert(activityOpcode == 0x2D5 && !activities.battleground.queued);
+    {
+        Reader port(activitySent);
+        assert(port.u64() == 0x1020304050ull && port.u8() == 0 && !port.bad && !port.left());
+    }
+
+    Writer lfgStatus;
+    lfgStatus.u8(0); lfgStatus.u8(1); lfgStatus.u8(1); lfgStatus.u8(0); lfgStatus.u8(0); lfgStatus.u8(1);
+    lfgStatus.u32(0x01000102); lfgStatus.cstr("");
+    assert(activities.handle(0x360, lfgStatus.b, 3650) && activities.lfg.queued && activities.lfg.dungeonId == 258);
+    Writer lfgLeft;
+    lfgLeft.u8(0); lfgLeft.u8(0);
+    assert(activities.handle(0x360, lfgLeft.b, 3700) && !activities.lfg.queued);
     std::remove(activityPath);
 }

@@ -31,8 +31,12 @@ diff <(grep "^S" "$OUT/sd/skills.txt") "$OUT/skills.expect" && echo "SKILLS: PAS
 printf 'C\t22\t49426\t2\tEmblem of Triumph\tInterface\\Icons\\INV_Misc_Token_ArgentDawn3\n' > "$OUT/currencies.expect"
 diff <(grep "^C" "$OUT/sd/currencies.txt") "$OUT/currencies.expect" && echo "CURRENCIES: PASS"
 # UI activities: category parents, localized data columns, and queue level/map metadata.
-printf 'A\t6\t92\t0\tLevel 10\tReach level 10\t10\t134\n' > "$OUT/achievements.expect"
-diff <(grep -v '^#' "$OUT/sd/achievements.txt") "$OUT/achievements.expect" && echo "ACHIEVEMENTS: PASS"
+printf 'A\t6\t92\t-1\tLevel 10\tReach level 10\t10\t134\n' > "$OUT/achievements.expect"
+diff <(grep "^A" "$OUT/sd/achievements.txt") "$OUT/achievements.expect" && echo "ACHIEVEMENTS: PASS"
+printf 'C\t92\t-1\tGeneral\n' > "$OUT/categories.expect"
+diff <(grep "^C" "$OUT/sd/achievements.txt") "$OUT/categories.expect" && echo "ACHIEVEMENT CATEGORIES: PASS"
+printf 'K\t7001\t6\t10\tReach level 10\n' > "$OUT/criteria.expect"
+diff <(grep "^K" "$OUT/sd/achievements.txt") "$OUT/criteria.expect" && echo "ACHIEVEMENT CRITERIA: PASS"
 printf 'D\t258\tThe Nexus\t70\t72\t1\t576\n' > "$OUT/lfg.expect"
 diff <(grep -v '^#' "$OUT/sd/lfg_dungeons.txt") "$OUT/lfg.expect" && echo "LFG DUNGEONS: PASS"
 printf 'B\t1\tAlterac Valley\t51\t60\t30\n' > "$OUT/battlegrounds.expect"
@@ -65,8 +69,9 @@ assert list(got) == sorted(got), "not sorted"
 print("SPELL DESCRIPTIONS: PASS")
 PY
 # 7.14: --locale picks the Spanish text column (the DBCs also keep the English one)
-mkdir -p "$OUT/data_es" "$OUT/sd_es" "$OUT/sd_en"
+mkdir -p "$OUT/data_es" "$OUT/sd_es" "$OUT/sd_en" "$OUT/data_esMX" "$OUT/sd_esMX"
 python3 "$T/gen_text_dbc.py" "$T/../../net/tests/data/factions_test.txt" "$OUT/data_es" esES > /dev/null
+python3 "$T/gen_text_dbc.py" "$T/../../net/tests/data/factions_test.txt" "$OUT/data_esMX" esMX > /dev/null
 # 7.16: the GUI's Check available languages (DBC text columns)
 "$B/w3dconv" --data "$OUT/data" --list-locales 2>/dev/null | grep -E '^[a-z]{2}[A-Z]{2}$' > "$OUT/locales_en.txt"
 printf 'enUS\n' > "$OUT/locales_en.expect"
@@ -79,6 +84,15 @@ diff "$OUT/locales_es.txt" "$OUT/locales_es.expect" && echo "AVAILABLE LANGUAGES
 grep -q "$(printf '78\tES: Heroic Strike\tES: Rank 1')" "$OUT/sd_es/spells.txt" && echo "LOCALE SPELL NAMES: PASS"
 grep -q "$(printf 'S\t43\t6\tES: Swords\t')" "$OUT/sd_es/skills.txt" && echo "LOCALE SKILLS: PASS"
 grep -q "$(printf 'C\t22\t49426\t2\tEmblema de triunfo\t')" "$OUT/sd_es/currencies.txt" && echo "LOCALE CURRENCIES: PASS"
+grep -q "$(printf 'A\t6\t92\t-1\tNivel 10\tAlcanza nivel 10\t10\t134')" "$OUT/sd_es/achievements.txt" && \
+grep -q "$(printf 'C\t92\t-1\tGeneral ES')" "$OUT/sd_es/achievements.txt" && \
+grep -q "$(printf 'K\t7001\t6\t10\tAlcanza nivel 10')" "$OUT/sd_es/achievements.txt" && echo "LOCALE ACHIEVEMENTS: PASS"
+grep -q "$(printf 'D\t258\tEl Nexo\t70\t72\t1\t576')" "$OUT/sd_es/lfg_dungeons.txt" && echo "LOCALE DUNGEONS: PASS"
+"$B/w3dconv" --data "$OUT/data_esMX" --locale esMX --texts-only -o "$OUT/sd_esMX/test.w3dp" > /dev/null
+grep -q "$(printf 'A\t6\t92\t-1\tNivel 10\tAlcanza nivel 10\t10\t134')" "$OUT/sd_esMX/achievements.txt" && \
+grep -q "$(printf 'C\t92\t-1\tGeneral ES')" "$OUT/sd_esMX/achievements.txt" && \
+grep -q "$(printf 'K\t7001\t6\t10\tAlcanza nivel 10')" "$OUT/sd_esMX/achievements.txt" && echo "LOCALE ACHIEVEMENTS (esMX): PASS"
+grep -q "$(printf 'D\t258\tEl Nexo\t70\t72\t1\t576')" "$OUT/sd_esMX/lfg_dungeons.txt" && echo "LOCALE DUNGEONS (esMX): PASS"
 grep -q "ES:" "$OUT/sd_es/factions.txt" && echo "LOCALE FACTIONS: PASS"
 grep -q "$(printf '78\tHeroic Strike\tRank 1')" "$OUT/sd_en/spells.txt" && ! grep -q "ES:" "$OUT/sd_en/spells.txt" && echo "LOCALE ENGLISH FALLBACK: PASS"
 python3 - "$OUT/sd_es/spelldesc.bin" <<'PY'

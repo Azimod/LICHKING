@@ -63,7 +63,7 @@ void GameUi::reset() {
     phrases_ = false;
     mapMode_ = 0; mapZoom_ = 1; mapPanned_ = false; mapPickMap_ = mapPickArea_ = 0; mapUnits_ = false; mapQuests_ = true;
     talentTree_ = 0; talentSel_ = -1; socialSel_ = -1;
-    achievementFilter_ = achievementFilterIndex_ = selectedPveId_ = pveSubmenu_ = 0;
+    achievementFilter_ = achievementFilterIndex_ = selectedAchievement_ = selectedPveId_ = pveSubmenu_ = 0;
     lfgRoles_ = 8;
     press_ = Press();
     drag_ = Drag();
@@ -1005,10 +1005,13 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             page_ = 0;
             break;
         }
+        case Act::AchievementPick: selectedAchievement_ = arg; break;
         case Act::MountSummon: g.castSpell((uint32_t)arg, now); break;
         case Act::PveSubmenu: pveSubmenu_ = arg; selectedPveId_ = 0; page_ = 0; break;
         case Act::PvePick: selectedPveId_ = arg; break;
         case Act::PveRole:
+            if ((uint32_t)arg == 2 && g.classId() != 1 && g.classId() != 2 && g.classId() != 6 && g.classId() != 11) break;
+            if ((uint32_t)arg == 4 && g.classId() != 2 && g.classId() != 5 && g.classId() != 7 && g.classId() != 11) break;
             if (lfgRoles_ & (uint32_t)arg) {
                 if (lfgRoles_ != (uint32_t)arg) lfgRoles_ &= ~(uint32_t)arg;
             } else lfgRoles_ |= (uint32_t)arg;
@@ -1016,6 +1019,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::PveQueue: g.lfgJoin((uint32_t)selectedPveId_, lfgRoles_, now); break;
         case Act::PveLeave: g.lfgLeave(now); break;
         case Act::BgQueue: g.joinBattleground((uint32_t)selectedPveId_, now); break;
+        case Act::BgLeave: g.battlefieldPort(false, now); break;
         case Act::LfgAccept: g.lfgProposalResult(true, now); break;
         case Act::LfgReject: g.lfgProposalResult(false, now); break;
         case Act::BattlegroundEnter: g.battlefieldPort(true, now); break;

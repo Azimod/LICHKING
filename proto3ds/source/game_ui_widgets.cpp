@@ -34,6 +34,31 @@ std::string initials(const std::string& name) {
     return out.empty() ? "?" : out;
 }
 
+void crossedSwords(HudList& l, int x, int y, uint32_t color) {
+    for (int i = 0; i < 10; ++i) {
+        l.rect(x + 2 + i, y + 2 + i, 2, 2, color);
+        l.rect(x + 16 - i, y + 2 + i, 2, 2, color);
+    }
+    l.rect(x + 3, y + 4, 6, 2, color);
+    l.rect(x + 11, y + 4, 6, 2, color);
+    l.rect(x + 12, y + 13, 5, 2, kGold);
+    l.rect(x + 3, y + 13, 5, 2, kGold);
+    l.rect(x + 15, y + 15, 3, 3, kGold);
+    l.rect(x + 2, y + 15, 3, 3, kGold);
+}
+
+void trophyIcon(HudList& l, int x, int y, uint32_t color) {
+    l.rect(x + 4, y + 2, 12, 2, color);
+    l.rect(x + 5, y + 4, 10, 5, color);
+    l.rect(x + 6, y + 9, 8, 3, color);
+    l.rect(x + 2, y + 4, 3, 2, color);
+    l.rect(x + 1, y + 6, 3, 3, color);
+    l.rect(x + 15, y + 4, 3, 2, color);
+    l.rect(x + 16, y + 6, 3, 3, color);
+    l.rect(x + 8, y + 12, 4, 4, color);
+    l.rect(x + 5, y + 16, 10, 2, color);
+}
+
 uint32_t nameTint(const std::string& s) {
     uint32_t h = 2166136261u;
     for (unsigned char c : s) h = (h ^ c) * 16777619u;
@@ -245,8 +270,11 @@ void GameUi::tabBar() {
         const bool on = order[i] == cur;
         list_.rect(x + 1, y + 2, w - 2, kTabH - 3, on ? kRowSel : kPanel);
         list_.rect(x + 1, y, w - 2, on ? 2 : 1, on ? kGold : kFrameDim);
-        ui::Image icon = assets().namedIcon(kIcon[i]);
-        if (icon.ok()) {
+        if (i == 8) {
+            trophyIcon(list_, x + (w - 20) / 2, y + 2, on ? kGold : hudRgba(170, 170, 170));
+        } else if (i == 10) {
+            crossedSwords(list_, x + (w - 20) / 2, y + 2, on ? kGold : hudRgba(190, 210, 230));
+        } else if (ui::Image icon = assets().namedIcon(kIcon[i]); icon.ok()) {
             list_.image(x + (w - 20) / 2, y + 2, 20, 20, icon, on ? 0xFFFFFFFFu : hudRgba(170, 170, 170));
         } else {   // stub skin: the first letter, large
             std::string l = labels[i];

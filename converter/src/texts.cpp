@@ -250,19 +250,26 @@ bool exportTaxi(const DataDir& data, const std::string& path, bool verbose) {
     return true;
 }
 
-// achievement categories are in Achievement_Category.dbc (ID, parent, localized name); achievement rows
-// reference those IDs directly. WotLK Achievement.dbc stores category/points/icon in columns 38/39/42.
+// WotLK 3.3.5a: Achievement_Category (ID 0, parent 1, Name[16] 2..17, UiOrder 19),
+// Achievement (Title[16] 4..19, Description[16] 21..36, category 38, points 39, icon 42),
+// Achievement_Criteria (ID 0, achievement 1, quantity 4, Description[16] 9..24).
 bool exportAchievements(const DataDir& data, const std::string& path, bool verbose) {
-    DbcTable achievements, categories;
+    DbcTable achievements, categories, criteria;
     if (!achievements.load(data, "Achievement.dbc") || achievements.fields <= 42 ||
-        !categories.load(data, "Achievement_Category.dbc") || categories.fields < 19) {
+        !categories.load(data, "Achievement_Category.dbc") || categories.fields <= 19) {
         std::fprintf(stderr, "achievements: Achievement.dbc / Achievement_Category.dbc not found (no achievements.txt)\n");
         return false;
     }
-    std::unordered_map<uint32_t, uint32_t> parents;
-    for (uint32_t r = 0; r < categories.records; ++r)
-        if (uint32_t id = categories.u32(r, 0)) parents[id] = categories.u32(r, 1);
-    std::string out = "# wow3ds achievements: id categoryId parentCategoryId name description points iconId\n";
+    std::unordered_map<uint32_t, int32_t> parents;
+    std::string out = "# wow3ds achievements: C id parentId name | A id categoryId parentId title description points iconId | K id achievementId quantity description\n";
+    for (uint32_t r = 0; r < categories.records; ++r) {
+        const uint32_t id = categories.u32(r, 0);
+        if (!id) continue;
+        const int32_t parent = (int32_t)categories.u32(r, 1);
+        parents[id] = parent;
+        out += "C\t" + std::to_string(id) + "\t" + std::to_string(parent) + "\t" +
+               firstLocale(categories, r, 2, 18) + "\n";
+    }
     size_t n = 0;
     for (uint32_t r = 0; r < achievements.records; ++r) {
         const uint32_t id = achievements.u32(r, 0), category = achievements.u32(r, 38);
@@ -273,8 +280,21 @@ bool exportAchievements(const DataDir& data, const std::string& path, bool verbo
                std::to_string(achievements.u32(r, 42)) + "\n";
         ++n;
     }
+    size_t nk = 0;
+    if (criteria.load(data, "Achievement_Criteria.dbc") && criteria.fields > 24) {
+        for (uint32_t r = 0; r < criteria.records; ++r) {
+            const uint32_t id = criteria.u32(r, 0), achievement = criteria.u32(r, 1);
+            const std::string description = firstLocale(criteria, r, 9, 25);
+            if (!id || !achievement || description.empty()) continue;
+            out += "K\t" + std::to_string(id) + "\t" + std::to_string(achievement) + "\t" +
+                   std::to_string(criteria.u32(r, 4)) + "\t" + description + "\n";
+            ++nk;
+        }
+    } else if (verbose) {
+        std::fprintf(stderr, "achievements: Achievement_Criteria.dbc unavailable (criteria will be limited)\n");
+    }
     if (!writeText(path, out)) return false;
-    std::printf("  achievements: %zu written to %s\n", n, path.c_str());
+    std::printf("  achievements: %zu achievements, %zu criteria written to %s\n", n, nk, path.c_str());
     (void)verbose;
     return true;
 }
@@ -285,15 +305,16 @@ bool exportLfgDungeons(const DataDir& data, const std::string& path, bool verbos
         std::fprintf(stderr, "LFG: LFGDungeons.dbc not found (no lfg_dungeons.txt)\n");
         return false;
     }
+    constexpr uint32_t idCol = 0, nameCol = 1, minLevelCol = 18, maxLevelCol = 19, mapCol = 23, typeCol = 26;
     std::string out = "# wow3ds LFG dungeons: id name minLevel maxLevel typeId mapId\n";
     size_t n = 0;
     for (uint32_t r = 0; r < t.records; ++r) {
-        const uint32_t id = t.u32(r, 0);
-        const std::string name = firstLocale(t, r, 1, 17);
+        const uint32_t id = t.u32(r, idCol);
+        const std::string name = firstLocale(t, r, nameCol, nameCol + 16);
         if (!id || name.empty()) continue;
-        out += "D\t" + std::to_string(id) + "\t" + name + "\t" + std::to_string(t.u32(r, 18)) + "\t" +
-               std::to_string(t.u32(r, 19)) + "\t" + std::to_string(t.u32(r, 26)) + "\t" +
-               std::to_string(t.u32(r, 23)) + "\n";
+        out += "D\t" + std::to_string(id) + "\t" + name + "\t" + std::to_string(t.u32(r, minLevelCol)) + "\t" +
+               std::to_string(t.u32(r, maxLevelCol)) + "\t" + std::to_string(t.u32(r, typeCol)) + "\t" +
+               std::to_string(t.u32(r, mapCol)) + "\n";
         ++n;
     }
     if (!writeText(path, out)) return false;

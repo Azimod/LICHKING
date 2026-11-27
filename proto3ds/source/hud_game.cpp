@@ -58,6 +58,21 @@ void panel(HudList& l, int x, int y, int w, int h) {
     l.outline(x, y, w, h, kBorder);
 }
 
+void queueEye(HudList& l, int x, int y, uint32_t color) {
+    l.rect(x, y + 3, 26, 13, hudRgba(0, 0, 0, 190));
+    l.rect(x + 2, y + 2, 22, 2, color);
+    l.rect(x + 1, y + 4, 2, 2, color);
+    l.rect(x + 23, y + 4, 2, 2, color);
+    l.rect(x + 3, y + 6, 2, 4, color);
+    l.rect(x + 21, y + 6, 2, 4, color);
+    l.rect(x + 5, y + 10, 4, 2, color);
+    l.rect(x + 17, y + 10, 4, 2, color);
+    l.rect(x + 9, y + 12, 8, 2, color);
+    l.rect(x + 11, y + 6, 4, 4, color);
+    l.rect(x + 12, y + 7, 2, 2, hudRgba(255, 255, 255));
+    l.outline(x, y + 3, 26, 13, hudRgba(0, 0, 0));
+}
+
 struct Power { uint8_t type; uint32_t cur, max; };
 Power powerOf(const WorldObject& o) {
     Power p{0, 0, 0};
@@ -1160,6 +1175,11 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         const int fw = l.text(x0, y, f, kWhite);
         const int pw = l.text(x0 + fw, y, t + strlen(f), pc);
         if (fd[0]) l.text(x0 + fw + pw, y, fd, kGrey);
+    }
+    if (g.lfg.queued || g.battleground.queued) {
+        l.fade = 255;
+        const uint32_t color = g.lfg.queued ? hudRgba(80, 235, 100) : hudRgba(60, 180, 255);
+        queueEye(l, kHudW - 32, 24, color);
     }
 
 }

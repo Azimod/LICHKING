@@ -2,11 +2,12 @@
 (the round trip -> factions.txt, stage 5.12), and a small Spell.dbc + SkillLineAbility.dbc with a trainer's teaching
 spell (spells.txt names the teaching spell after the spell it teaches, stage 5.13b).
   gen_text_dbc.py factions.txt outdir [locale]
-7.14: locale "esES" also fills the Spanish text columns (the English ones stay); run w3dconv with --locale esES."""
+locale "esES" / "esMX" fills the matching Spanish DBC columns; the English ones stay."""
 import struct, sys, os
 
 src, out = sys.argv[1], sys.argv[2]
 locale = sys.argv[3] if len(sys.argv) > 3 else "enUS"
+locale_offset = 7 if locale == "esMX" else 6
 T, F = [], []
 for line in open(src):
     c = line.rstrip("\n").split("\t")
@@ -28,9 +29,9 @@ for f in F:
     strings += name + b"\0"
     # 37 fields: 0-17 as in factions.txt, 18 parent, 19-26 names (enUS first), 27 flags, 28-35 descriptions, 36 flags
     row = vals + [0] + [off] + [0] * 7 + [0] + [0] * 8 + [0]
-    if locale == "esES" and name:   # 7.14: the 7th text column (enUS, koKR, frFR, deDE, zhCN, zhTW, esES, esMX)
+    if locale in ("esES", "esMX") and name:
         es = b"ES: " + name + b"\0"
-        row[25] = len(strings)
+        row[19 + locale_offset] = len(strings)
         strings += es
     rows.append(row)
 open(os.path.join(out, "DBFilesClient", "Faction.dbc"), "wb").write(dbc(37, rows, strings))
@@ -99,13 +100,13 @@ spell(2803, "Weapon Oil", "", effect=54, attr=0x200, eqClass=2, eqSub=1 << 7)
 spell(7620, "Fishing", "", effect=76, attr=0x200, eqClass=2, eqSub=1 << 20)
 spell(12345, "Test Mount", "", effect=6)
 spells[-1][95] = 78   # EffectApplyAuraName: SPELL_AURA_MOUNTED
-if locale == "esES":   # 7.14: name 136+6, rank 153+6, description 170+6, tooltip 187+6
+if locale in ("esES", "esMX"):
     for r in spells:
         name, rank, desc, tip = spell_text.get(r[0], ("", "", "", ""))
-        if name: r[142] = sref("ES: " + name)
-        if rank: r[159] = sref("ES: " + rank)
-        if desc: r[176] = sref("ES: " + desc)
-        if tip: r[193] = sref("ES: " + tip)
+        if name: r[136 + locale_offset] = sref("ES: " + name)
+        if rank: r[153 + locale_offset] = sref("ES: " + rank)
+        if desc: r[170 + locale_offset] = sref("ES: " + desc)
+        if tip: r[187 + locale_offset] = sref("ES: " + tip)
 open(os.path.join(out, "DBFilesClient", "SpellCastTimes.dbc"), "wb").write(dbc(4, [[1, 0, 0, 0], [4, 3500, 0, 0]], b"\0"))
 open(os.path.join(out, "DBFilesClient", "Spell.dbc"), "wb").write(dbc(234, spells, strings))
 # 7.16: item enchantment names for the item cards (SpellItemEnchantment.dbc, 30 fields, name columns 14..29).
@@ -130,9 +131,9 @@ def _s(t):
 _rows = []
 for _id, _cat, _name, _desc in ((43, 6, "Swords", ""), (186, 11, "Mining", "Ore\tand\nrock"), (98, 10, "Language: Common", ""), (77, 12, "", "")):
     _row = [_id, _cat, 0] + [_s(_name) if _name else 0] + [0] * 15 + [0xFF] + [_s(_desc) if _desc else 0] + [0] * 15 + [0xFF, 1]
-    if locale == "esES":   # DisplayName 3+6, Description 20+6
-        if _name: _row[9] = _s("ES: " + _name)
-        if _desc: _row[26] = _s("ES: " + _desc)
+    if locale in ("esES", "esMX"):
+        if _name: _row[3 + locale_offset] = _s("ES: " + _name)
+        if _desc: _row[20 + locale_offset] = _s("ES: " + _desc)
     _rows.append(_row)
 open(os.path.join(out, "DBFilesClient", "SkillLine.dbc"), "wb").write(dbc(38, _rows, _sk))
 # SkillLineAbility: 12 fields (1.12; recipes.txt reads MinSkillLineRank 7, trivial high 10 / low 11)
@@ -148,8 +149,8 @@ def _currency_s(t):
     return off
 _currency = [22, 49426, 2] + [_currency_s("Emblem of Triumph")] + [0] * 15 + \
             [_currency_s("Interface\\Icons\\INV_Misc_Token_ArgentDawn3")] + [0] * 15
-if locale == "esES":
-    _currency[9] = _currency_s("Emblema de triunfo")
+if locale in ("esES", "esMX"):
+    _currency[3 + locale_offset] = _currency_s("Emblema de triunfo")
 open(os.path.join(out, "DBFilesClient", "CurrencyTypes.dbc"), "wb").write(dbc(35, [_currency], _currency_strings))
 
 # UI activities: localized labels and the WotLK 3.3.5a columns consumed by texts.cpp.
@@ -157,16 +158,20 @@ _ach = b"\0"
 def _ach_s(t):
     global _ach
     o = len(_ach); _ach += t.encode() + b"\0"; return o
-_categories = [[0] * 19, [0] * 19]
-_categories[1][0], _categories[1][1], _categories[1][2] = 92, 0, _ach_s("General")
-if locale == "esES": _categories[1][8] = _ach_s("General ES")
+_categories = [[0] * 20, [0] * 20]
+_categories[1][0], _categories[1][1], _categories[1][2] = 92, -1, _ach_s("General")
+if locale in ("esES", "esMX"): _categories[1][2 + locale_offset] = _ach_s("General ES")
 _achievement = [0] * 62
 _achievement[0], _achievement[38], _achievement[39], _achievement[42] = 6, 92, 10, 134
 _achievement[4], _achievement[21] = _ach_s("Level 10"), _ach_s("Reach level 10")
-if locale == "esES":
-    _achievement[10], _achievement[27] = _ach_s("Nivel 10"), _ach_s("Alcanza nivel 10")
-open(os.path.join(out, "DBFilesClient", "Achievement_Category.dbc"), "wb").write(dbc(19, _categories, _ach))
+if locale in ("esES", "esMX"):
+    _achievement[4 + locale_offset], _achievement[21 + locale_offset] = _ach_s("Nivel 10"), _ach_s("Alcanza nivel 10")
+_criterion = [0] * 30
+_criterion[0], _criterion[1], _criterion[4], _criterion[9] = 7001, 6, 10, _ach_s("Reach level 10")
+if locale in ("esES", "esMX"): _criterion[9 + locale_offset] = _ach_s("Alcanza nivel 10")
+open(os.path.join(out, "DBFilesClient", "Achievement_Category.dbc"), "wb").write(dbc(20, _categories, _ach))
 open(os.path.join(out, "DBFilesClient", "Achievement.dbc"), "wb").write(dbc(62, [_achievement], _ach))
+open(os.path.join(out, "DBFilesClient", "Achievement_Criteria.dbc"), "wb").write(dbc(30, [_criterion], _ach))
 
 _lfg = b"\0"
 def _lfg_s(t):
@@ -174,7 +179,8 @@ def _lfg_s(t):
     o = len(_lfg); _lfg += t.encode() + b"\0"; return o
 _dungeon = [0] * 49
 _dungeon[0], _dungeon[1], _dungeon[18], _dungeon[19], _dungeon[23], _dungeon[26] = 258, _lfg_s("The Nexus"), 70, 72, 576, 1
-if locale == "esES": _dungeon[7] = _lfg_s("El Nexo")
+_dungeon[20], _dungeon[21], _dungeon[22], _dungeon[24], _dungeon[25] = 71, 70, 72, 2, 0x1234
+if locale in ("esES", "esMX"): _dungeon[1 + locale_offset] = _lfg_s("El Nexo")
 open(os.path.join(out, "DBFilesClient", "LFGDungeons.dbc"), "wb").write(dbc(49, [_dungeon], _lfg))
 
 _bg = b"\0"
@@ -184,5 +190,5 @@ def _bg_s(t):
 _battleground = [0] * 32
 _battleground[0], _battleground[1] = 1, 30
 _battleground[11], _battleground[30], _battleground[31] = _bg_s("Alterac Valley"), 51, 60
-if locale == "esES": _battleground[17] = _bg_s("Valle de Alterac")
+if locale in ("esES", "esMX"): _battleground[11 + locale_offset] = _bg_s("Valle de Alterac")
 open(os.path.join(out, "DBFilesClient", "BattlemasterList.dbc"), "wb").write(dbc(32, [_battleground], _bg))

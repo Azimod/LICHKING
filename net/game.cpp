@@ -14,7 +14,8 @@ enum : uint16_t {
     SMSG_TUTORIAL_FLAGS = 0x0FD, CMSG_READY_FOR_ACCOUNT_DATA_TIMES = 0x4FF,
     SMSG_CONVERT_RUNE = 0x486, SMSG_RESYNC_RUNES = 0x487, SMSG_ADD_RUNE_POWER = 0x488,
     SMSG_UPDATE_COMBO_POINTS = 0x39D,
-    SMSG_ALL_ACHIEVEMENT_DATA = 0x47D, SMSG_ACHIEVEMENT_EARNED = 0x468,
+    SMSG_ACHIEVEMENT_EARNED = 0x468, SMSG_CRITERIA_UPDATE = 0x46A, SMSG_ALL_ACHIEVEMENT_DATA = 0x47D,
+    SMSG_LFG_UPDATE_STATUS = 0x360,
     SMSG_LFG_PROPOSAL_UPDATE = 0x361, CMSG_LFG_PROPOSAL_RESULT = 0x362,
     CMSG_LFG_JOIN = 0x35C, CMSG_LFG_LEAVE = 0x35D, SMSG_LFG_UPDATE_PLAYER = 0x367,
     SMSG_BATTLEFIELD_STATUS = 0x2D4, CMSG_BATTLEFIELD_PORT = 0x2D5, CMSG_BATTLEMASTER_JOIN = 0x2EE,
@@ -87,14 +88,17 @@ void GameSession::joinBattleground(uint32_t battlegroundId, uint32_t nowMs) {
 }
 
 void GameSession::battlefieldPort(bool enter, uint32_t nowMs) {
-    if (!battleground.ready) return;
+    if (!battleground.queued || (enter && !battleground.ready)) return;
     Writer w;
     w.u64(battleground.queueId);
     w.u8(enter ? 1 : 0);
     send(CMSG_BATTLEFIELD_PORT, w.b, nowMs);
-    battleground.ready = false;
-    battleground.hidden = false;
-    battleground.queued = enter;
+    if (enter) {
+        battleground.ready = false;
+        battleground.hidden = false;
+    } else {
+        battleground = BattlegroundState();
+    }
 }
 
 void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
@@ -406,7 +410,7 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             while (r.left() >= 4) {
                 const uint32_t id = r.u32();
                 if (id == 0xFFFFFFFFu) break;
-                const uint64_t quantity = r.packedGuid();
+                const uint64_t quantity = r.u64();
                 r.packedGuid();            // player GUID
                 r.u32();                   // flags
                 r.u32();                   // date
@@ -421,6 +425,17 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             }
             return true;
         }
+        case SMSG_CRITERIA_UPDATE: {
+            const uint32_t id = r.u32();
+            const uint64_t quantity = r.u64();
+            r.packedGuid();               // player GUID
+            r.u32();                       // flags
+            r.u32();                       // current time
+            r.u32();                       // elapsed time
+            r.u32();                       // creation time
+            if (!r.bad && id) achievementCriteria[id] = (uint32_t)quantity;
+            return true;
+        }
         case SMSG_ACHIEVEMENT_EARNED: {
             const uint64_t earner = r.packedGuid();
             const uint32_t id = r.u32();
@@ -429,6 +444,7 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             if (!r.bad && id && earner == self_) completedAchievements.insert(id);
             return true;
         }
+        case SMSG_LFG_UPDATE_STATUS:
         case SMSG_LFG_UPDATE_PLAYER: {
             const uint8_t update = r.u8();
             const bool joined = r.u8() != 0;

@@ -265,17 +265,38 @@ bool AchievementTable::load(const char* path) {
     FILE* f = fopen(path, "r");
     if (!f) return false;
     all_.clear();
+    categories_.clear();
+    criteria_.clear();
     char line[2048];
     while (fgets(line, sizeof line, f)) {
         std::vector<std::string> c = fields(line);
-        if (c[0] != "A" || c.size() < 8) continue;
-        Achievement a;
-        a.id = num(c[1]); a.categoryId = num(c[2]); a.parentCategoryId = num(c[3]);
-        a.name = c[4]; a.description = c[5]; a.points = num(c[6]); a.iconId = num(c[7]);
-        if (a.id) all_.push_back(a);
+        if (c[0] == "C" && c.size() >= 4) {
+            AchievementCategory category;
+            category.id = num(c[1]);
+            category.parentId = (int32_t)strtol(c[2].c_str(), nullptr, 10);
+            category.name = c[3];
+            if (category.id && !category.name.empty()) categories_.push_back(std::move(category));
+        } else if (c[0] == "A" && c.size() >= 8) {
+            Achievement a;
+            a.id = num(c[1]); a.categoryId = num(c[2]); a.parentCategoryId = (int32_t)strtol(c[3].c_str(), nullptr, 10);
+            a.name = c[4]; a.description = c[5]; a.points = num(c[6]); a.iconId = num(c[7]);
+            if (a.id) all_.push_back(std::move(a));
+        } else if (c[0] == "K" && c.size() >= 5) {
+            AchievementCriterion criterion;
+            criterion.id = num(c[1]); criterion.achievementId = num(c[2]); criterion.quantity = num(c[3]);
+            criterion.description = c[4];
+            if (criterion.id && criterion.achievementId && !criterion.description.empty())
+                criteria_.push_back(std::move(criterion));
+        }
     }
     fclose(f);
     return !all_.empty();
+}
+
+std::string AchievementTable::categoryName(uint32_t id) const {
+    for (const AchievementCategory& category : categories_)
+        if (category.id == id) return category.name;
+    return "Other";
 }
 
 uint32_t AchievementTable::points(const std::unordered_set<uint32_t>& completed) const {

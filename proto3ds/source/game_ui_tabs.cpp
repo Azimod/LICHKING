@@ -1587,7 +1587,7 @@ void GameUi::drawAchievements(w3n::GameSession& g) {
     list_.textRight(kTouchW - 5, kTop + 3, points, kGold, true, Font::Small);
     btn(2, kTop + 1, 25, 19, "<", Act::AchievementFilterNext, -1,
         achievementFilterIndex_ ? Style::Normal : Style::Disabled, Font::Small);
-    const std::string category = achievementFilter_ ? tr("Category", "Categoría") + std::string(" ") + std::to_string(achievementFilter_) :
+    const std::string category = achievementFilter_ ? g.achievements.categoryName((uint32_t)achievementFilter_) :
                                                       tr("All categories", "Todas");
     btn(30, kTop + 1, 148, 19, category, Act::AchievementFilter, achievementFilter_, Style::ToggleOn, Font::Small);
     btn(180, kTop + 1, 25, 19, ">", Act::AchievementFilterNext, 1,
@@ -1595,19 +1595,50 @@ void GameUi::drawAchievements(w3n::GameSession& g) {
     std::vector<const w3n::Achievement*> rows;
     for (const w3n::Achievement& a : g.achievements.all())
         if (!achievementFilter_ || a.categoryId == (uint32_t)achievementFilter_) rows.push_back(&a);
-    const int per = 6, rowH = 24, top = kTop + 23;
+    const int per = 4, rowH = 24, top = kTop + 23;
     const int pages = std::max(1, ((int)rows.size() + per - 1) / per);
     page_ = std::min(page_, pages - 1);
+    if (!rows.empty() && std::none_of(rows.begin(), rows.end(), [&](const w3n::Achievement* a) {
+            return (int)a->id == selectedAchievement_;
+        }))
+        selectedAchievement_ = (int)rows.front()->id;
     for (int i = 0; i < per; ++i) {
         const int index = page_ * per + i;
         if (index >= (int)rows.size()) break;
         const w3n::Achievement& a = *rows[index];
         const int y = top + i * rowH;
         const bool done = g.completedAchievements.count(a.id) != 0;
-        list_.rect(2, y, kTouchW - 4, rowH - 2, done ? kRowSel : i % 2 ? kRowAlt : kRow);
+        const bool selected = (int)a.id == selectedAchievement_;
+        list_.rect(2, y, kTouchW - 4, rowH - 2, selected ? kRowSel : i % 2 ? kRowAlt : kRow);
         iconBox(4, y + 1, 20, ui::Image(), a.name, done ? kGold : kFrameDim);
         list_.textFit(28, y + 2, a.name, 230, done ? kGreen : kText, false, Font::Small);
         list_.textRight(kTouchW - 7, y + 2, std::to_string(a.points), done ? kGold : kGrey, false, Font::Small);
+        region(2, y, kTouchW - 4, rowH - 2, Act::AchievementPick, (int)a.id);
+    }
+    if (!rows.empty()) {
+        const w3n::Achievement* selected = nullptr;
+        for (const w3n::Achievement* a : rows)
+            if ((int)a->id == selectedAchievement_) { selected = a; break; }
+        if (selected) {
+            const int detailY = top + per * rowH + 1;
+            list_.rect(2, detailY, kTouchW - 4, by - detailY - 2, kPanel);
+            list_.outline(2, detailY, kTouchW - 4, by - detailY - 2, kFrameDim);
+            list_.textFit(7, detailY + 2, selected->description, kTouchW - 14, kText, false, Font::Small);
+            int y = detailY + 14;
+            int shown = 0, more = 0;
+            for (const w3n::AchievementCriterion& criterion : g.achievements.criteria()) {
+                if (criterion.achievementId != selected->id) continue;
+                if (shown >= 2) { ++more; continue; }
+                const auto progress = g.achievementCriteria.find(criterion.id);
+                const uint32_t current = progress == g.achievementCriteria.end() ? 0 : progress->second;
+                std::string line = criterion.description + " " + std::to_string(current);
+                if (criterion.quantity) line += "/" + std::to_string(criterion.quantity);
+                list_.textFit(7, y, line, kTouchW - 14, kGrey, false, Font::Small);
+                y += 11;
+                ++shown;
+            }
+            if (more) list_.text(7, y, "+" + std::to_string(more) + " more", kGrey, false, Font::Small);
+        }
     }
     pager(by, page_, pages);
 }
@@ -1670,11 +1701,16 @@ void GameUi::drawPvePvp(w3n::GameSession& g) {
             list_.textRight(kTouchW - 8, y + 3, line, kGrey, false, Font::Small);
             region(2, y, kTouchW - 4, rowH - 1, Act::PvePick, (int)d.id);
         }
-        btn(2, by, 76, 22, tr("Tank", "Tanque"), Act::PveRole, 2, lfgRoles_ & 2 ? Style::ToggleOn : Style::Toggle, Font::Small);
-        btn(80, by, 76, 22, tr("Healer", "Sanador"), Act::PveRole, 4, lfgRoles_ & 4 ? Style::ToggleOn : Style::Toggle, Font::Small);
+        const uint32_t cls = g.classId();
+        const bool canTank = cls == 1 || cls == 2 || cls == 6 || cls == 11;
+        const bool canHeal = cls == 2 || cls == 5 || cls == 7 || cls == 11;
+        btn(2, by, 76, 22, tr("Tank", "Tanque"), Act::PveRole, 2,
+            canTank ? (lfgRoles_ & 2 ? Style::ToggleOn : Style::Toggle) : Style::Disabled, Font::Small);
+        btn(80, by, 76, 22, tr("Healer", "Sanador"), Act::PveRole, 4,
+            canHeal ? (lfgRoles_ & 4 ? Style::ToggleOn : Style::Toggle) : Style::Disabled, Font::Small);
         btn(158, by, 76, 22, tr("DPS", "DPS"), Act::PveRole, 8, lfgRoles_ & 8 ? Style::ToggleOn : Style::Toggle, Font::Small);
         if (g.lfg.queued) btn(238, by, 80, 22, tr("Leave", "Salir"), Act::PveLeave, 0, Style::Danger, Font::Small);
-        else btn(238, by, 80, 22, tr("Queue", "Cola"), Act::PveQueue, 0,
+        else btn(238, by, 80, 22, tr("Find group", "Buscar grupo"), Act::PveQueue, 0,
                  selectedPveId_ && lfgRoles_ ? Style::Primary : Style::Disabled, Font::Small);
         if (pages > 1) pager(by - 24, page_, pages);
     } else {
@@ -1699,8 +1735,11 @@ void GameUi::drawPvePvp(w3n::GameSession& g) {
             list_.textRight(kTouchW - 8, y + 3, line, kGrey, false, Font::Small);
             region(2, y, kTouchW - 4, rowH - 1, Act::PvePick, (int)bg.id);
         }
-        btn(238, by, 80, 22, tr("Queue", "Anotarse"), Act::BgQueue, 0,
-            selectedPveId_ ? Style::Primary : Style::Disabled, Font::Small);
+        if (g.battleground.queued)
+            btn(238, by, 80, 22, tr("Leave queue", "Salir de cola"), Act::BgLeave, 0, Style::Danger, Font::Small);
+        else
+            btn(238, by, 80, 22, tr("Queue", "Anotarse"), Act::BgQueue, 0,
+                selectedPveId_ ? Style::Primary : Style::Disabled, Font::Small);
         if (pages > 1) pager(by, page_, pages);
     }
 }

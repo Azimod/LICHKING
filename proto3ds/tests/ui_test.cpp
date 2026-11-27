@@ -1377,6 +1377,61 @@ int main(int argc, char** argv) {
                "spelldesc.bin read on demand, spell window, Use: line with the description (name without the file) (" + std::to_string(loaded) + std::to_string(texts) +
                    std::to_string(opened) + std::to_string(use) + std::to_string(fallback) + ")");
     }
+    {
+        Rig a;
+        a.dir = dir;
+        bool got = a.replay(fight, [](GameSession& s) { return s.selfObject() != nullptr; });
+        WorldObject* me = a.s.objects.find(a.s.objects.self());
+        const char* path = "/tmp/w3d_ui/activities.txt";
+        FILE* f = fopen(path, "wb");
+        if (f) {
+            fputs("C\t92\t-1\tGeneral\nA\t100\t92\t-1\tLevel 10\tReach level 10\t10\t134\n"
+                  "K\t7001\t100\t10\tReach level 10\nD\t258\tThe Nexus\t70\t72\t1\t576\n", f);
+            fclose(f);
+        }
+        bool tables = f && a.s.achievements.load(path) && a.s.lfgDungeons.load(path);
+        if (me) {
+            if (me->fields.size() <= UF::UNIT_BYTES_0) me->fields.resize(UF::UNIT_BYTES_0 + 1, 0);
+            if (me->fields.size() <= UF::UNIT_LEVEL) me->fields.resize(UF::UNIT_LEVEL + 1, 0);
+            me->fields[UF::UNIT_LEVEL] = 70;
+            me->fields[UF::UNIT_BYTES_0] = (me->fields[UF::UNIT_BYTES_0] & ~0xFF00u) | (4u << 8);
+        }
+        a.s.achievementCriteria[7001] = 4;
+        a.ui.reset();
+        const bool achievements = got && tables && a.tap(GameUi::Act::Tab, (int)GameUi::Tab::Achievements) &&
+                                  a.tap(GameUi::Act::AchievementPick, 100);
+        if (achievements) a.draw("achievement_details");
+        a.ui.reset();
+        a.sent.clear();
+        const bool rogueTab = got && tables && me && a.tap(GameUi::Act::Tab, (int)GameUi::Tab::PvePvp);
+        const bool roguePick = rogueTab && a.tap(GameUi::Act::PvePick, 258);
+        const bool rogueTankLocked = roguePick && !a.tap(GameUi::Act::PveRole, 2);
+        const bool rogueHealLocked = roguePick && !a.tap(GameUi::Act::PveRole, 4);
+        const bool rogueDps = roguePick && a.tap(GameUi::Act::PveRole, 8);
+        const bool rogueQueue = rogueDps && a.tap(GameUi::Act::PveQueue);
+        const bool rogueUi = rogueQueue && a.sentOp(0x35C);
+        uint32_t rogueMask = 0;
+        if (rogueUi) { Reader join(a.sent.back().data); rogueMask = join.u32(); }
+        a.s.lfgLeave(a.in.nowMs);
+        a.ui.reset();
+        if (me) me->fields[UF::UNIT_BYTES_0] = (me->fields[UF::UNIT_BYTES_0] & ~0xFF00u) | (2u << 8);
+        a.sent.clear();
+        const bool paladinUi = got && tables && me &&
+                               a.tap(GameUi::Act::Tab, (int)GameUi::Tab::PvePvp) &&
+                               a.tap(GameUi::Act::PvePick, 258) &&
+                               a.tap(GameUi::Act::PveRole, 2) && a.tap(GameUi::Act::PveRole, 4) &&
+                               a.tap(GameUi::Act::PveQueue) && a.sentOp(0x35C);
+        uint32_t paladinMask = 0;
+        if (paladinUi) { Reader join(a.sent.back().data); paladinMask = join.u32(); }
+        result("activity_tabs", achievements && rogueTankLocked && rogueHealLocked && rogueUi && rogueMask == 8 &&
+                                  paladinUi && paladinMask == 14,
+               "achievement details; Rogue roles " + std::to_string(rogueMask) +
+                   ", Paladin roles " + std::to_string(paladinMask) +
+                   " (Rogue tab/pick/roles/queue/op " + std::to_string(rogueTab) + std::to_string(roguePick) +
+                   std::to_string(rogueTankLocked) + std::to_string(rogueHealLocked) + std::to_string(rogueDps) +
+                   std::to_string(rogueQueue) + std::to_string(rogueUi) + ")");
+        remove(path);
+    }
     {   // contact sheet of every screenshot
         const int cols = 4, w = kTouchW + 8, h = kTouchH + 22;
         int rows = ((int)g_shots.size() + cols - 1) / cols;

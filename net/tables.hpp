@@ -132,17 +132,32 @@ private:
 };
 
 struct Achievement {
-    uint32_t id = 0, categoryId = 0, parentCategoryId = 0, points = 0, iconId = 0;
+    uint32_t id = 0, categoryId = 0, points = 0, iconId = 0;
+    int32_t parentCategoryId = 0;
     std::string name, description;
+};
+struct AchievementCategory {
+    uint32_t id = 0;
+    int32_t parentId = 0;
+    std::string name;
+};
+struct AchievementCriterion {
+    uint32_t id = 0, achievementId = 0, quantity = 0;
+    std::string description;
 };
 class AchievementTable {
 public:
     bool load(const char* path);
     bool loaded() const { return !all_.empty(); }
     const std::vector<Achievement>& all() const { return all_; }
+    const std::vector<AchievementCategory>& categories() const { return categories_; }
+    const std::vector<AchievementCriterion>& criteria() const { return criteria_; }
+    std::string categoryName(uint32_t id) const;
     uint32_t points(const std::unordered_set<uint32_t>& completed) const;
 private:
     std::vector<Achievement> all_;
+    std::vector<AchievementCategory> categories_;
+    std::vector<AchievementCriterion> criteria_;
 };
 
 struct LfgDungeon {
