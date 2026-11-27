@@ -265,7 +265,7 @@ struct GossipOption {
 struct GossipQuest {
     uint32_t id = 0, icon = 0, flags = 0;
     int32_t level = 0;
-    bool repeatable = false;
+    bool repeatable = false, autoComplete = false;
     std::string title;
 };
 struct GossipMenu {
@@ -308,7 +308,7 @@ struct TrainerWindow {
 struct BuybackItem { uint32_t slot = 0; uint64_t guid = 0; uint32_t entry = 0, count = 1, price = 0; };
 
 // ---------------------------------------------------------------- quests (stage 5.14)
-// Quest giver marks (SMSG_QUESTGIVER_STATUS, DialogStatus of 1.12).
+// Quest giver marks (SMSG_QUESTGIVER_STATUS, WotLK DialogStatus).
 namespace QuestMark {
 enum : uint8_t { None = 0, Unavailable = 1, Chat = 2, Incomplete = 3, RewardRep = 4, Available = 5, RewardOld = 6,
                  Reward2 = 7 };
@@ -337,22 +337,24 @@ struct QuestDialog {
 // What SMSG_QUEST_QUERY_RESPONSE says about a quest (for the log).
 struct QuestInfo {
     uint32_t id = 0, method = 0, level = 0, zoneOrSort = 0, type = 0, flags = 0, nextInChain = 0, money = 0;
-    uint32_t sourceItem = 0, rewardSpell = 0;
-    std::string title, objectives, details, endText;
+    uint32_t sourceItem = 0, rewardSpell = 0, rewardXpDifficulty = 0;
+    std::string title, objectives, details, areaDescription, endText;
     struct Objective { uint32_t creatureOrGo = 0, count = 0, item = 0, itemCount = 0; std::string text; };
     Objective obj[4];
+    struct ItemObjective { uint32_t item = 0, count = 0; };
+    ItemObjective requiredItem[6];
     uint32_t rewardItem[4] = {0, 0, 0, 0}, rewardCount[4] = {0, 0, 0, 0};
     uint32_t choiceItem[6] = {0, 0, 0, 0, 0, 0}, choiceCount[6] = {0, 0, 0, 0, 0, 0};
 };
-// A quest log slot (PLAYER_QUEST_LOG_1_1 + 3 * slot: id, 4 x 6-bit kill counters + state byte, timer).
+// A quest log slot (PLAYER_QUEST_LOG_1_1 + 5 * slot: id, state, two packed counter pairs, timer).
 struct QuestLogEntry {
     uint8_t slot = 0;
     uint32_t id = 0;
-    uint8_t kills[4] = {0, 0, 0, 0};
+    uint16_t kills[4] = {0, 0, 0, 0};
     bool complete = false, failed = false;
     uint32_t timer = 0;
 };
-constexpr int kQuestLogSize = 20;
+constexpr int kQuestLogSize = 25;
 
 // ---------------------------------------------------------------- party (stage 5.17)
 // SMSG_GROUP_LIST (vMaNGOS WorldPackets::Group::GroupList) lists the others; SMSG_PARTY_MEMBER_STATS(_FULL)

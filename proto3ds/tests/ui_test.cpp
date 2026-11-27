@@ -440,7 +440,8 @@ int main(int argc, char** argv) {
             bool got = rig(r, [](GameSession& s) { return s.gossip.open && !s.gossip.quests.empty() && s.questLog().empty(); });
             r.draw("gossip_quest");
             r.tap(GameUi::Act::GossipQuest, 0);
-            result("gossip_quest", got && r.sentOp(0x186) && r.sent.back().data.size() == 12, "tap ->" + r.ops());
+            result("gossip_quest", got && r.sentOp(0x186) && r.sent.back().data.size() == 13 &&
+                   r.sent.back().data[12] == 0, "tap ->" + r.ops());
         }
         {   // quest details -> Accept (and the Decline path with A)
             Rig r;
@@ -454,7 +455,8 @@ int main(int argc, char** argv) {
             r.tap(GameUi::Act::QuestScroll, 3);
             r.draw("quest_details_scrolled");
             r.tap(GameUi::Act::QuestAccept);
-            result("quest_details", got && panelOk && r.sentOp(0x189) && !r.s.questDialog.open(), "Accept ->" + r.ops());
+            result("quest_details", got && panelOk && r.sentOp(0x189) && r.sent.back().data.size() == 16 &&
+                   !r.s.questDialog.open(), "Accept ->" + r.ops());
             Rig d;
             rig(d, [&](GameSession& s) { return s.questDialog.kind == QuestDialog::Kind::Details && s.questDialog.quest == 7; });
             PadOut c;
@@ -486,7 +488,8 @@ int main(int argc, char** argv) {
             bool got = rig(r, [](GameSession& s) { return s.questDialog.kind == QuestDialog::Kind::List; });
             r.draw("quest_list");
             r.tap(GameUi::Act::QuestPick, 1);
-            bool ok = r.sentOp(0x186) && r.sent.back().data.size() == 12 && r.sent.back().data[8] == (783 & 0xFF);
+            bool ok = r.sentOp(0x186) && r.sent.back().data.size() == 13 && r.sent.back().data[8] == (783 & 0xFF) &&
+                      r.sent.back().data[12] == 0;
             result("quest_list", got && ok, "tap 2nd ->" + r.ops());
         }
         {   // the quest log: list, one quest with its progress, Abandon twice -> CMSG_QUESTLOG_REMOVE_QUEST

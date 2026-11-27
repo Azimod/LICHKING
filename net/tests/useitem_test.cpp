@@ -12,6 +12,18 @@ using namespace w3n;
 static int g_fail = 0, g_ok = 0;
 #define CHECK(c, ...) do { if (c) ++g_ok; else { ++g_fail; std::printf("FAIL line %d: ", __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
 
+static void queryGameObjectInfo(GameSession& game, uint32_t entry, uint32_t type) {
+    Writer w;
+    w.u32(entry);
+    w.u32(type);
+    w.u32(0);
+    w.cstr("Test game object");
+    w.cstr("");
+    w.cstr("");
+    w.cstr("");
+    game.handle(0x05F, w.b, 1);
+}
+
 int main() {
     {   // WotLK 3.3.5a has SoundOverrideSubclass before Name[4] and FlagsExtra after Flags.
         GameSession query;
@@ -113,7 +125,7 @@ int main() {
         q.spellNames.addSelfCast(433);
         auto goAt = [&](uint64_t guid, uint32_t entry, float x, uint32_t goType, uint32_t dyn) {
             std::vector<std::pair<uint32_t, uint32_t>> f = {{0, (uint32_t)guid}, {1, (uint32_t)(guid >> 32)}, {2, 0x21u}, {3, entry},
-                                                            {UF::GAMEOBJECT_TYPE_ID, goType}, {UF::GAMEOBJECT_DYN_FLAGS, dyn}};
+                                                            {UF::GAMEOBJECT_DYN_FLAGS, dyn}};
             uint32_t maxIdx = 0;
             for (auto& kv : f) maxIdx = std::max(maxIdx, kv.first);
             const uint32_t blocks = maxIdx / 32 + 1;
@@ -127,6 +139,7 @@ int main() {
             for (uint32_t m : mask) w.u32(m);
             for (auto& kv : f) w.u32(kv.second);
             q.handle(0x0A9, w.b, 1);
+            queryGameObjectInfo(q, entry, goType);
         };
         goAt(0xF110000002B7A001ull, 178090, 3.0f, 10, 1);    // Marla's Grave, 3 yd away, usable for the quest
         goAt(0xF110000000000002ull, 1234, 2.0f, 5, 0);       // a plain decoration nearer: not a usable kind
@@ -157,7 +170,7 @@ int main() {
         q.objects.setSelf(me);
         auto goAt = [&](uint64_t guid, uint32_t entry, float x, uint32_t goType, uint32_t dyn) {
             std::vector<std::pair<uint32_t, uint32_t>> f = {{0, (uint32_t)guid}, {1, (uint32_t)(guid >> 32)}, {2, 0x21u}, {3, entry},
-                                                            {UF::GAMEOBJECT_TYPE_ID, goType}, {UF::GAMEOBJECT_DYN_FLAGS, dyn}};
+                                                            {UF::GAMEOBJECT_DYN_FLAGS, dyn}};
             uint32_t maxIdx = 0;
             for (auto& kv : f) maxIdx = std::max(maxIdx, kv.first);
             const uint32_t blocks = maxIdx / 32 + 1;
@@ -171,6 +184,7 @@ int main() {
             for (uint32_t m : mask) w.u32(m);
             for (auto& kv : f) w.u32(kv.second);
             q.handle(0x0A9, w.b, 1);
+            queryGameObjectInfo(q, entry, goType);
         };
         goAt(0xF110000000000011ull, 11, 2.0f, 10, 0);   // a goober with no flag yet
         goAt(0xF110000000000012ull, 12, 2.5f, 1, 0);    // a button
@@ -192,7 +206,7 @@ int main() {
         CHECK(q.interact(0xF110000000000012ull, at, 200).empty() && out.size() == 1, "using the button sends CMSG_GAMEOBJ_USE");
     }
     {   // 7.07: an item that begins a quest and has no spell asks the item for its quest (CMSG_QUESTGIVER_QUERY_QUEST u64 item,
-        // u32 quest); CMSG_USE_ITEM would get "Item not found". An item with a spell and a quest keeps CMSG_USE_ITEM.
+        // u32 quest, u8 RespondToGiver); CMSG_USE_ITEM would get "Item not found". An item with a spell and a quest keeps CMSG_USE_ITEM.
         GameSession q;
         q.objects.setSelf(me);
         ItemInfo note;
@@ -205,12 +219,12 @@ int main() {
         q.tap = [&](uint32_t, int dir, uint16_t op, const Bytes& d) { if (dir == 1) out.push_back({op, d}); };
         InvItem n; n.bag = 255; n.slot = 27; n.entry = 1972; n.guid = 0x4000000000001234ull;
         q.useItem(n, 10);
-        CHECK(out.size() == 1 && out[0].first == 0x186 && out[0].second.size() == 12, "quest item -> CMSG_QUESTGIVER_QUERY_QUEST");
-        if (out.size() == 1 && out[0].second.size() == 12) {
+        CHECK(out.size() == 1 && out[0].first == 0x186 && out[0].second.size() == 13, "quest item -> CMSG_QUESTGIVER_QUERY_QUEST");
+        if (out.size() == 1 && out[0].second.size() == 13) {
             Reader r(out[0].second);
             const uint64_t g = r.u64();
             const uint32_t quest = r.u32();
-            CHECK(g == n.guid && quest == 783, "the item's guid and its quest");
+            CHECK(g == n.guid && quest == 783 && r.u8() == 0 && !r.bad && !r.left(), "the item's guid, quest and RespondToGiver");
         }
         CHECK(note.usable(), "a quest item counts as usable");
         out.clear();

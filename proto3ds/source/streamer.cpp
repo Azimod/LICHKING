@@ -171,7 +171,7 @@ bool Model::texturesReady() const {
 // ================================================================== internals
 namespace {
 
-enum class JobKind : uint8_t { Terrain, Water, Placement, Collision, Model, Texture, Display, Creature, CharInfo, CharImg, Item, Liquid, Ground };
+enum class JobKind : uint8_t { Terrain, Water, Placement, Collision, Model, Texture, Display, Creature, CharInfo, CharImg, Item, Liquid, Ground, ObjWmo };
 
 struct Job {
     JobKind kind;
@@ -186,6 +186,12 @@ struct Job {
     float key = 0;
     // perf log (stage 6): the IO thread's time on it - the read from the SD card, then the cache flush / height field
     uint32_t readUs = 0, cpuUs = 0;
+};
+
+struct ObjWmoRead {
+    uint32_t id, size, lastUseMs;
+    uint8_t* data;
+    float at[3];
 };
 
 // Stage 5.30: the read order. Every queued read carries the spot it is needed at and a class; each frame the queue is
@@ -330,6 +336,10 @@ std::vector<TileExt*> g_tiles;
 std::vector<Tile*> g_ready;
 std::deque<GpuTex*> g_uploads;
 std::vector<GpuTex*> g_retry;   // textures that found no memory: white now, loaded when some frees
+std::unordered_map<uint32_t, ObjWmoRead*> g_objWmoLoading;
+std::unordered_map<uint32_t, bool> g_objWmoMissing;
+std::deque<ObjWmoRead*> g_objWmoReady;
+u32 g_objWmoWorkFrame = UINT32_MAX;
 
 uint8_t* g_pool = nullptr;
 uint32_t g_slotSize = 0;
@@ -1254,6 +1264,18 @@ void onJobDone(Job* j) {
             delete c;
             break;
         }
+        case JobKind::ObjWmo: {
+            ObjWmoRead* r = (ObjWmoRead*)j->owner;
+            if (j->ok) g_objWmoReady.push_back(r);
+            else {
+                g_objWmoMissing[r->id] = true;
+                g_objWmoLoading.erase(r->id);
+                free(r->data);
+                delete r;
+            }
+            delete j;
+            return;
+        }
         case JobKind::Terrain:
         case JobKind::Water:
         case JobKind::Liquid:
@@ -1938,6 +1960,7 @@ bool streamerInit(PackIndex* index, char* err, size_t errLen) {
 }
 
 static void objWmoClear();   // 6.59 (below)
+static void objWmoProcessOne();
 
 void streamerShutdown() {
 #ifndef W3D_PC_TEST
@@ -1971,6 +1994,9 @@ void streamerShutdown() {
         if (left.empty()) break;
         for (Job* j : left) onJobDone(j);
     }
+    for (ObjWmoRead* r : g_objWmoReady) { free(r->data); delete r; }
+    g_objWmoReady.clear();
+    g_objWmoLoading.clear();
     // Displays still held by the caller (normally none): force-release.
     for (auto& [id, d] : std::unordered_map<uint32_t, CreatureDisplay*>(g_displays)) {
         d->refs = 1;
@@ -2114,6 +2140,7 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
         onJobDone(j);
         ++g_stats.jobsDoneLastFrame;
     }
+    objWmoProcessOne();
     const u64 st1 = svcGetSystemTick();
     g_stats.doneMsLastFrame = ticksToMs(st1 - st0);
 
@@ -2346,29 +2373,58 @@ uint32_t streamerEntrySize(uint32_t type, uint32_t id) {
     return e ? e->size : 0;
 }
 
-// 6.59: buildings as game objects (Turtle WoW's houses, towers, ruins). The entry is small (parts + collision): read at once on
-// the first ask; the parts' models load as any model does and are drawn once ready.
+// 6.59: buildings as game objects (Turtle WoW's houses, towers, ruins). Their entries are read by the streamer worker and at
+// most one completed entry is built per frame; the parts' models load as any model does and are drawn once ready.
 static std::unordered_map<uint32_t, ObjWmo*> g_objWmo;
-static std::unordered_map<uint32_t, bool> g_objWmoMissing;
 bool streamerHasObjWmo(uint32_t displayId) { return g_index && g_index->find(W3D_ENTRY_OBJWMO, displayId) != nullptr; }
 const ObjWmo* streamerObjWmo(uint32_t displayId, const float at[3], uint32_t nowMs) {
     auto it = g_objWmo.find(displayId);
     if (it != g_objWmo.end()) { it->second->lastUseMs = nowMs; return it->second; }
     if (g_objWmoMissing.count(displayId)) return nullptr;
-    const uint32_t size = streamerEntrySize(W3D_ENTRY_OBJWMO, displayId);
-    std::vector<uint8_t> b(size);
-    if (!size || !streamerReadEntry(W3D_ENTRY_OBJWMO, displayId, b.data(), size) || !w3d_objwmo_valid(b.data(), size)) {
+    auto pending = g_objWmoLoading.find(displayId);
+    if (pending != g_objWmoLoading.end()) {
+        pending->second->lastUseMs = nowMs;
+        memcpy(pending->second->at, at, sizeof pending->second->at);
+        return nullptr;
+    }
+    if (g_objWmoWorkFrame == g_frame) return nullptr;
+    const W3dEntry* e = g_index ? g_index->find(W3D_ENTRY_OBJWMO, displayId) : nullptr;
+    if (!e || !e->size) {
         g_objWmoMissing[displayId] = true;
         return nullptr;
     }
-    const W3dObjWmoHeader* h = (const W3dObjWmoHeader*)b.data();
+    ObjWmoRead* r = new ObjWmoRead{displayId, e->size, nowMs, (uint8_t*)malloc(e->size), {at[0], at[1], at[2]}};
+    if (!r->data) {
+        delete r;
+        g_objWmoMissing[displayId] = true;
+        return nullptr;
+    }
+    g_objWmoLoading[displayId] = r;
+    g_objWmoWorkFrame = g_frame;
+    AnchorScope as(at, kClsBuilding);
+    submit(JobKind::ObjWmo, e, r->data, r);
+    return nullptr;
+}
+static void objWmoProcessOne() {
+    if (g_objWmoReady.empty() || g_objWmoWorkFrame == g_frame) return;
+    g_objWmoWorkFrame = g_frame;
+    ObjWmoRead* r = g_objWmoReady.front();
+    g_objWmoReady.pop_front();
+    if (!w3d_objwmo_valid(r->data, r->size)) {
+        g_objWmoMissing[r->id] = true;
+        g_objWmoLoading.erase(r->id);
+        free(r->data);
+        delete r;
+        return;
+    }
+    const W3dObjWmoHeader* h = (const W3dObjWmoHeader*)r->data;
     ObjWmo* o = new ObjWmo;
     o->radius = h->radius;
     memcpy(o->bmin, h->bmin, sizeof o->bmin);
     memcpy(o->bmax, h->bmax, sizeof o->bmax);
-    const W3dPlacement* p = (const W3dPlacement*)(b.data() + sizeof(W3dObjWmoHeader));
+    const W3dPlacement* p = (const W3dPlacement*)(r->data + sizeof(W3dObjWmoHeader));
     {
-        AnchorScope as(at, kClsBuilding);
+        AnchorScope as(r->at, kClsBuilding);
         for (uint32_t i = 0; i < h->partCount; ++i) {
             Model* m = acquireModel(p[i].modelId);
             if (!m) continue;
@@ -2379,9 +2435,11 @@ const ObjWmo* streamerObjWmo(uint32_t displayId, const float at[3], uint32_t now
     const float* c = (const float*)(p + h->partCount);
     o->coll.assign(c, c + (size_t)h->collTriCount * 9);
     objcoll::build(o->coll.data(), h->collTriCount, o->collBlob);
-    o->lastUseMs = nowMs;
-    g_objWmo[displayId] = o;
-    return o;
+    o->lastUseMs = r->lastUseMs;
+    g_objWmo[r->id] = o;
+    g_objWmoLoading.erase(r->id);
+    free(r->data);
+    delete r;
 }
 static void objWmoRelease(ObjWmo* o) {
     for (ObjWmoPart& part : o->parts) releaseModel(part.model);

@@ -1,28 +1,28 @@
 // game_quests.cpp — quests of GameSession (stage 5.14): quest giver marks, the quest giver's windows (list,
 // details, items wanted, reward), the quest log from our update fields with its objectives, progress lines.
 //
-// Layouts from vMaNGOS (1.12.1) WorldPackets::Quest (Quest.cpp) and QuestHandler.cpp:
-//   CMSG_QUESTGIVER_STATUS_QUERY u64 -> SMSG_QUESTGIVER_STATUS u64, u32 DialogStatus
+// Layouts follow TrinityCore 3.3.5a WorldPackets::Quest and QuestHandler:
+//   CMSG_QUESTGIVER_STATUS_QUERY u64 -> SMSG_QUESTGIVER_STATUS u64, u8 DialogStatus
 //   CMSG_QUESTGIVER_HELLO u64 -> SMSG_QUESTGIVER_QUEST_LIST: u64, greeting, u32 emote delay, u32 emote, u8 n,
-//     n x {u32 id, u32 icon, u32 level, title}
+//     n x {u32 id, u32 icon, u32 level, u32 flags, u8 auto-complete, title}
 //   CMSG_QUESTGIVER_QUERY_QUEST u64 npc, u32 quest -> SMSG_QUESTGIVER_QUEST_DETAILS: u64 giver, u64 portrait,
 //     u32 id, title, details, objectives, u8 auto launch, u32 flags, u32 suggested players, u8 start cheat,
 //     choice/reward item lists, reward values, 5 reputation id/value/override triples and emotes
-//     -> CMSG_QUESTGIVER_ACCEPT_QUEST u64, u32 (the server closes the window)
+//     -> CMSG_QUESTGIVER_ACCEPT_QUEST u64, u32, u32 start cheat
 //   CMSG_QUESTGIVER_COMPLETE_QUEST u64, u32 -> SMSG_QUESTGIVER_REQUEST_ITEMS: u64, u32, title, text, u32 emote delay,
-//     u32 emote, u32 close on cancel, u32 money, u32 n {item, count, display}, 4 x u32 flags (all set = completable)
+//     u32 emote, u32 auto launch, u32 flags, u32 suggested players, u32 money, u32 n {item, count, display},
+//     4 x u32 requirement flags
 //     (skipped by the server straight to the reward when nothing is wanted)
 //   CMSG_QUESTGIVER_REQUEST_REWARD u64, u32 -> SMSG_QUESTGIVER_OFFER_REWARD: u64, u32, title, text, u32 auto finish,
-//     u32 n emotes {delay, emote}, u32 n choice {...}, u32 n reward {...}, u32 money, u32 flags, u32 spell
+//     u32 flags, u32 suggested players, u32 n emotes {delay, emote}, item lists and reward values
 //   CMSG_QUESTGIVER_CHOOSE_REWARD u64, u32 quest, u32 choice -> SMSG_QUESTGIVER_QUEST_COMPLETE: u32 quest, u32, u32 xp,
 //     u32 money, u32 n {item, count}
-//   CMSG_QUEST_QUERY u32 -> SMSG_QUEST_QUERY_RESPONSE (QuestQueryResponse::AppendBodyTo, with the 1.10+ money field)
+//   CMSG_QUEST_QUERY u32 -> WotLK SMSG_QUEST_QUERY_RESPONSE
 //   SMSG_QUESTUPDATE_ADD_KILL u32 quest, u32 entry, u32 count, u32 required, u64 guid; _ADD_ITEM u32 item, u32 count;
 //   _COMPLETE u32 quest; _FAILED / _FAILEDTIMER u32 quest; SMSG_QUESTGIVER_QUEST_INVALID u32 reason;
 //   SMSG_QUESTGIVER_QUEST_FAILED u32 quest, u32 reason; SMSG_QUESTLOG_FULL; CMSG_QUESTLOG_REMOVE_QUEST u8 slot;
 //   CMSG_QUESTGIVER_CANCEL (no body).
-// Quest log: PLAYER_QUEST_LOG_1_1 (198) + 3 * slot: quest id; counters (6 bits per creature objective) with the
-// state in byte 3 (1 complete, 2 failed); timer (Player::SetQuestSlot / SetQuestSlotCounter / SetQuestSlotState).
+// Quest log: PLAYER_QUEST_LOG_1_1 (158) + 5 * slot: quest id, state, two packed pairs of uint16 counters, timer.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -43,7 +43,6 @@ enum : uint16_t {
     SMSG_QUESTUPDATE_FAILED = 0x196, SMSG_QUESTUPDATE_FAILEDTIMER = 0x197, SMSG_QUESTUPDATE_COMPLETE = 0x198,
     SMSG_QUESTUPDATE_ADD_KILL = 0x199, SMSG_QUESTUPDATE_ADD_ITEM = 0x19A,
 };
-constexpr uint16_t kQuestLog1 = 198;            // PLAYER_QUEST_LOG_1_1
 constexpr uint32_t kNpcQuestGiver = 0x2;
 constexpr float kStatusRange = 60.0f;          // ask quest givers this close for their mark
 constexpr uint32_t kStatusPerUpdate = 4, kQuestQueriesPerUpdate = 4;
@@ -124,17 +123,20 @@ std::vector<QuestLogEntry> GameSession::questLog() const {
     const WorldObject* me = selfObject();
     if (!me) return out;
     for (int s = 0; s < kQuestLogSize; ++s) {
-        uint32_t id = me->field((uint16_t)(kQuestLog1 + 3 * s));
+        const uint16_t base = (uint16_t)(UF::PLAYER_QUEST_LOG_1_1 + 5 * s);
+        uint32_t id = me->field(base);
         if (!id) continue;
         QuestLogEntry e;
         e.slot = (uint8_t)s;
         e.id = id;
-        uint32_t v = me->field((uint16_t)(kQuestLog1 + 3 * s + 1));
-        for (int k = 0; k < 4; ++k) e.kills[k] = (uint8_t)((v >> (6 * k)) & 0x3F);
-        uint8_t state = (uint8_t)(v >> 24);
+        uint32_t state = me->field(base + 1);
+        e.kills[0] = (uint16_t)me->field(base + 2);
+        e.kills[1] = (uint16_t)(me->field(base + 2) >> 16);
+        e.kills[2] = (uint16_t)me->field(base + 3);
+        e.kills[3] = (uint16_t)(me->field(base + 3) >> 16);
         e.complete = (state & 1) != 0;
         e.failed = (state & 2) != 0;
-        e.timer = me->field((uint16_t)(kQuestLog1 + 3 * s + 2));
+        e.timer = me->field(base + 4);
         out.push_back(e);
     }
     return out;
@@ -169,9 +171,12 @@ static uint32_t countItem(const std::vector<InvItem>& inv, uint32_t entry) {
 
 std::vector<std::string> GameSession::questProgress(const QuestLogEntry& e) {
     // ask for what is missing (quest data, names of wanted items), then the same text as the const version
-    if (const QuestInfo* q = questInfo(e.id))
+    if (const QuestInfo* q = questInfo(e.id)) {
         for (const QuestInfo::Objective& o : q->obj)
             if (o.item) itemInfo(o.item);
+        for (const QuestInfo::ItemObjective& o : q->requiredItem)
+            if (o.item) itemInfo(o.item);
+    }
     return questProgressKnown(e);
 }
 
@@ -192,6 +197,14 @@ std::vector<std::string> GameSession::questProgressKnown(const QuestLogEntry& e)
             }
             uint32_t have = std::min<uint32_t>(e.kills[k], o.count);
             out.push_back(what + ": " + std::to_string(have) + "/" + std::to_string(o.count));
+        }
+    }
+    for (const QuestInfo::ItemObjective& o : q->requiredItem) {
+        if (o.item && o.count) {
+            uint32_t have = std::min<uint32_t>(countItem(inv, o.item), o.count);
+            const ItemInfo* ii = itemInfoIfKnown(o.item);
+            std::string nm = ii && !ii->name.empty() ? ii->name : "Item " + std::to_string(o.item);
+            out.push_back(nm + ": " + std::to_string(have) + "/" + std::to_string(o.count));
         }
     }
     for (int k = 0; k < 4; ++k) {
@@ -236,6 +249,7 @@ void GameSession::chooseQuest(uint64_t npc, const GossipQuest& q, uint32_t nowMs
     Writer w;
     w.u64(npc);
     w.u32(q.id);
+    if (!inLog) w.u8(0);   // RespondToGiver
     send(inLog ? CMSG_QUESTGIVER_COMPLETE_QUEST : CMSG_QUESTGIVER_QUERY_QUEST, w.b, nowMs);
 }
 
@@ -244,6 +258,7 @@ void GameSession::acceptQuest(uint32_t nowMs) {
     Writer w;
     w.u64(questDialog.npc);
     w.u32(questDialog.quest);
+    w.u32(0);   // StartCheat
     send(CMSG_QUESTGIVER_ACCEPT_QUEST, w.b, nowMs);
     questDialog = QuestDialog();
 }
@@ -369,7 +384,7 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
     switch (op) {
         case SMSG_QUESTGIVER_STATUS: {
             uint64_t g = r.u64();
-            uint32_t st = r.u32();
+            uint32_t st = r.u8();
             if (r.bad) return true;
             questStatus_[g] = st;
             return true;
@@ -387,7 +402,9 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 GossipQuest q;
                 q.id = r.u32();
                 q.icon = r.u32();
-                q.level = r.u32();
+                q.level = static_cast<int32_t>(r.u32());
+                q.flags = r.u32();
+                q.autoComplete = r.u8() != 0;
                 q.title = r.cstr();
                 if (q.id && !q.title.empty()) questTitles_[q.id] = q.title;
                 d.list.push_back(std::move(q));
@@ -447,9 +464,11 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             d.quest = r.u32();
             d.title = r.cstr();
             d.text = expandText(r.cstr(), me);
-            r.u32();   // emote delay
-            r.u32();   // emote
-            r.u32();   // close on cancel
+            r.u32();   // completion emote delay
+            r.u32();   // completion emote
+            d.autoLaunched = r.u32() != 0;
+            d.questFlags = r.u32();
+            d.suggestedPlayers = r.u32();
             d.requiredMoney = r.u32();
             readItems(r, d.required, 6);
             uint32_t f1 = r.u32(), f2 = r.u32(), f3 = r.u32(), f4 = r.u32();
@@ -469,15 +488,28 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             d.quest = r.u32();
             d.title = r.cstr();
             d.text = expandText(r.cstr(), me);
-            r.u32();   // auto finish
+            d.autoLaunched = r.u8() != 0;
+            d.questFlags = r.u32();
+            d.suggestedPlayers = r.u32();
             uint32_t ne = r.u32();
-            if (r.bad || ne > 16) return true;
+            if (r.bad || ne > 32 || (size_t)ne * 8 > r.left()) return true;
             r.skip((size_t)ne * 8);
             readItems(r, d.choices, 6);
             readItems(r, d.rewards, 4);
             d.money = r.u32();
-            r.u32();   // quest flags
+            d.rewardXpDifficulty = r.u32();
+            d.rewardHonor = r.u32();
+            d.rewardKillHonor = r.f32();
+            r.u32();   // unknown
+            d.rewardDisplaySpell = r.u32();
             d.rewardSpell = r.u32();
+            d.rewardTitleId = r.u32();
+            d.rewardTalents = r.u32();
+            d.bonusArenaPoints = r.u32();
+            d.rewardFactionFlags = r.u32();
+            for (uint32_t& faction : d.rewardFactionId) faction = r.u32();
+            for (int32_t& value : d.rewardFactionValue) value = static_cast<int32_t>(r.u32());
+            for (int32_t& value : d.rewardFactionOverride) value = static_cast<int32_t>(r.u32());
             if (r.bad) return true;
             for (const QuestItemLine& l : d.choices) itemInfo(l.item);
             for (const QuestItemLine& l : d.rewards) itemInfo(l.item);
@@ -563,9 +595,12 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             pl.ms = nowMs ? nowMs : 1;
             pl.before = countItem(inventory(), item);
             for (const QuestLogEntry& e : questLog())   // what the quests in the log want of it (now: the log may change)
-                if (const QuestInfo* q = questInfoIfKnown(e.id))
+                if (const QuestInfo* q = questInfoIfKnown(e.id)) {
                     for (const QuestInfo::Objective& o : q->obj)
                         if (o.item == item && o.itemCount > pl.need) pl.need = o.itemCount;
+                    for (const QuestInfo::ItemObjective& o : q->requiredItem)
+                        if (o.item == item && o.count > pl.need) pl.need = o.count;
+                }
             if (pendingItemLines_.size() < 16) pendingItemLines_.push_back(pl);
             return true;
         }
@@ -574,21 +609,36 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             q.id = r.u32();
             q.method = r.u32();
             q.level = r.u32();
+            r.u32();   // minimum level
             q.zoneOrSort = r.u32();
             q.type = r.u32();
-            r.u32(); r.u32(); r.u32(); r.u32();   // reputation objective, opposite reputation
+            r.u32();   // suggested group size
+            r.u32(); r.u32(); r.u32(); r.u32();   // required factions and values
             q.nextInChain = r.u32();
+            q.rewardXpDifficulty = r.u32();
             q.money = r.u32();
-            r.u32();   // money at max level (1.10+)
+            r.u32();   // bonus money
+            r.u32();   // reward display spell
             q.rewardSpell = r.u32();
+            r.u32();   // reward honor
+            r.f32();   // reward kill honor
             q.sourceItem = r.u32();
             q.flags = r.u32();
+            r.u32();   // reward title
+            r.u32();   // required player kills
+            r.u32();   // reward talents
+            r.u32();   // arena points
+            r.u32();   // reward faction flags
             for (int i = 0; i < 4; ++i) { q.rewardItem[i] = r.u32(); q.rewardCount[i] = r.u32(); }
             for (int i = 0; i < 6; ++i) { q.choiceItem[i] = r.u32(); q.choiceCount[i] = r.u32(); }
+            for (int i = 0; i < 5; ++i) r.u32();   // reward faction IDs
+            for (int i = 0; i < 5; ++i) r.u32();   // reward faction values
+            for (int i = 0; i < 5; ++i) r.u32();   // reward faction overrides
             r.u32(); r.f32(); r.f32(); r.u32();   // point of interest
             q.title = r.cstr();
             q.objectives = expandText(r.cstr(), me);
             q.details = expandText(r.cstr(), me);
+            q.areaDescription = expandText(r.cstr(), me);
             q.endText = r.cstr();
             for (int i = 0; i < 4; ++i) {
                 q.obj[i].creatureOrGo = r.u32();
@@ -596,10 +646,16 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 q.obj[i].item = r.u32();
                 q.obj[i].itemCount = r.u32();
             }
+            for (QuestInfo::ItemObjective& item : q.requiredItem) {
+                item.item = r.u32();
+                item.count = r.u32();
+            }
             for (int i = 0; i < 4; ++i) q.obj[i].text = r.cstr();
             if (r.bad || !q.id) return true;
             for (int i = 0; i < 4; ++i)
                 if (q.obj[i].item) itemInfo(q.obj[i].item);
+            for (const QuestInfo::ItemObjective& item : q.requiredItem)
+                if (item.item) itemInfo(item.item);
             quests_[q.id] = std::move(q);
             return true;
         }

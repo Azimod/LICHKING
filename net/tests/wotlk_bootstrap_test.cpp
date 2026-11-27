@@ -149,7 +149,7 @@ int main() {
     game.selectGossipQuest(0, 2150);
     {
         Reader query(sent);
-        assert(sentOpcode == 0x186 && query.u64() == 0xF130000045000102ull && query.u32() == 123);
+        assert(sentOpcode == 0x186 && query.u64() == 0xF130000045000102ull && query.u32() == 123 && query.u8() == 0);
         assert(!query.bad && query.left() == 0);
     }
     Writer details;
@@ -178,6 +178,118 @@ int main() {
            game.questDialog.bonusArenaPoints == 7 && game.questDialog.rewardFactionFlags == 0xAA);
     assert(game.questDialog.rewardFactionId[4] == 5 && game.questDialog.rewardFactionValue[4] == -14 &&
            game.questDialog.rewardFactionOverride[0] == -20);
+    game.acceptQuest(2180);
+    {
+        Reader accept(sent);
+        assert(sentOpcode == 0x189 && accept.u64() == 0xF130000045000102ull && accept.u32() == 123);
+        assert(accept.u32() == 0 && !accept.bad && !accept.left());
+    }
+
+    Writer status;
+    status.u64(0xF130000045000102ull);
+    status.u8(5);
+    assert(game.handle(0x183, status.b, 2185) && game.questGiverStatus(0xF130000045000102ull) == 5);
+
+    Writer questList;
+    questList.u64(0xF130000045000102ull);
+    questList.cstr("Greeting");
+    questList.u32(0); questList.u32(0); questList.u8(1);
+    questList.u32(234); questList.u32(5); questList.u32(static_cast<uint32_t>(-1));
+    questList.u32(0x80); questList.u8(1); questList.cstr("Available quest");
+    assert(game.handle(0x185, questList.b, 2190));
+    assert(game.questDialog.kind == QuestDialog::Kind::List && game.questDialog.list.size() == 1);
+    assert(game.questDialog.list[0].level == -1 && game.questDialog.list[0].flags == 0x80 &&
+           game.questDialog.list[0].autoComplete);
+
+    Writer requestItems;
+    requestItems.u64(0xF130000045000102ull);
+    requestItems.u32(123); requestItems.cstr("Turn in"); requestItems.cstr("Bring the items.");
+    requestItems.u32(10); requestItems.u32(11); requestItems.u32(0);
+    requestItems.u32(0x40); requestItems.u32(2); requestItems.u32(55);
+    requestItems.u32(1); requestItems.u32(100); requestItems.u32(2); requestItems.u32(200);
+    requestItems.u32(1); requestItems.u32(1); requestItems.u32(1); requestItems.u32(1);
+    assert(game.handle(0x18B, requestItems.b, 2195));
+    assert(game.questDialog.kind == QuestDialog::Kind::RequestItems && game.questDialog.questFlags == 0x40 &&
+           game.questDialog.suggestedPlayers == 2 && game.questDialog.requiredMoney == 55 &&
+           game.questDialog.required.size() == 1 && game.questDialog.completable);
+
+    Writer offerReward;
+    offerReward.u64(0xF130000045000102ull);
+    offerReward.u32(123); offerReward.cstr("Reward"); offerReward.cstr("Choose wisely.");
+    offerReward.u8(0); offerReward.u32(0x40); offerReward.u32(3);
+    offerReward.u32(1); offerReward.u32(5); offerReward.u32(6);
+    offerReward.u32(1); offerReward.u32(300); offerReward.u32(1); offerReward.u32(301);
+    offerReward.u32(0);
+    offerReward.u32(77); offerReward.u32(88); offerReward.u32(89); offerReward.f32(1.5f); offerReward.u32(0);
+    offerReward.u32(9); offerReward.u32(10); offerReward.u32(11); offerReward.u32(12);
+    offerReward.u32(13); offerReward.u32(14);
+    for (uint32_t i = 21; i <= 25; ++i) offerReward.u32(i);
+    for (int32_t i = -1; i >= -5; --i) offerReward.u32(static_cast<uint32_t>(i));
+    for (int32_t i = -11; i >= -15; --i) offerReward.u32(static_cast<uint32_t>(i));
+    assert(game.handle(0x18D, offerReward.b, 2200));
+    assert(game.questDialog.kind == QuestDialog::Kind::OfferReward && game.questDialog.questFlags == 0x40 &&
+           game.questDialog.suggestedPlayers == 3 && game.questDialog.rewardXpDifficulty == 88 &&
+           game.questDialog.rewardHonor == 89 && game.questDialog.rewardKillHonor == 1.5f &&
+           game.questDialog.rewardDisplaySpell == 9 && game.questDialog.rewardSpell == 10 &&
+           game.questDialog.rewardTitleId == 11 && game.questDialog.rewardFactionFlags == 14 &&
+           game.questDialog.rewardFactionId[4] == 25 &&
+           game.questDialog.rewardFactionValue[0] == -1 && game.questDialog.rewardFactionOverride[4] == -15);
+
+    Writer questQuery;
+    questQuery.u32(501); questQuery.u32(1); questQuery.u32(20); questQuery.u32(10); questQuery.u32(42);
+    questQuery.u32(7); questQuery.u32(3);
+    for (uint32_t i = 0; i < 4; ++i) questQuery.u32(i + 1);
+    questQuery.u32(502); questQuery.u32(4); questQuery.u32(5); questQuery.u32(6);
+    questQuery.u32(7); questQuery.u32(8); questQuery.u32(9); questQuery.f32(1.25f);
+    questQuery.u32(10); questQuery.u32(0x40); questQuery.u32(11); questQuery.u32(12);
+    questQuery.u32(13); questQuery.u32(14); questQuery.u32(15);
+    for (uint32_t i = 0; i < 4; ++i) { questQuery.u32(600 + i); questQuery.u32(i + 1); }
+    for (uint32_t i = 0; i < 6; ++i) { questQuery.u32(700 + i); questQuery.u32(i + 2); }
+    for (uint32_t i = 0; i < 15; ++i) questQuery.u32(i + 1);
+    questQuery.u32(1); questQuery.f32(2.0f); questQuery.f32(3.0f); questQuery.u32(4);
+    questQuery.cstr("Log title"); questQuery.cstr("Log objectives"); questQuery.cstr("Description");
+    questQuery.cstr("Area description"); questQuery.cstr("Completion log");
+    for (uint32_t i = 0; i < 4; ++i) {
+        questQuery.u32(800 + i); questQuery.u32(i + 1);
+        questQuery.u32(900 + i); questQuery.u32(i + 2);
+    }
+    for (uint32_t i = 0; i < 6; ++i) { questQuery.u32(1000 + i); questQuery.u32(i + 3); }
+    for (uint32_t i = 0; i < 4; ++i) questQuery.cstr("Objective");
+    assert(game.handle(0x05D, questQuery.b, 2205));
+    const QuestInfo* qi = game.questInfoIfKnown(501);
+    assert(qi && qi->type == 7 && qi->zoneOrSort == 42 && qi->rewardXpDifficulty == 4 &&
+           qi->money == 5 && qi->sourceItem == 10 && qi->flags == 0x40);
+    assert(qi->title == "Log title" && qi->areaDescription == "Area description" &&
+           qi->endText == "Completion log" && qi->obj[0].creatureOrGo == 800 &&
+           qi->obj[0].item == 900 && qi->requiredItem[5].item == 1005 && qi->requiredItem[5].count == 8);
+
+    GameSession logGame;
+    const uint64_t logPlayerGuid = 0x0000000000000077ull;
+    Writer player;
+    player.u32(1); player.u8(2); player.packedGuid(logPlayerGuid); player.u8(4);
+    player.u16(0x71); player.u32(0); player.u16(0); player.u32(0);
+    for (int i = 0; i < 5; ++i) player.f32(0);
+    for (int i = 0; i < 9; ++i) player.f32(7);
+    player.u32(1); player.u8(1); player.u32(0xF);
+    player.u32(static_cast<uint32_t>(logPlayerGuid)); player.u32(0); player.u32(0x19); player.u32(0);
+    assert(logGame.handle(0x0A9, player.b, 1));
+    assert(logGame.selfGuid() == logPlayerGuid);
+    WorldObject* playerObject = logGame.objects.find(logPlayerGuid);
+    assert(playerObject);
+    const uint16_t lastQuest = UF::PLAYER_QUEST_LOG_1_1 + 24 * 5;
+    playerObject->fields.resize(lastQuest + 5);
+    playerObject->fields[UF::PLAYER_QUEST_LOG_1_1] = 601;
+    playerObject->fields[UF::PLAYER_QUEST_LOG_1_1 + 1] = 3;
+    playerObject->fields[UF::PLAYER_QUEST_LOG_1_1 + 2] = 0x23451234;
+    playerObject->fields[UF::PLAYER_QUEST_LOG_1_1 + 3] = 0x45673456;
+    playerObject->fields[UF::PLAYER_QUEST_LOG_1_1 + 4] = 123456;
+    playerObject->fields[lastQuest] = 625;
+    playerObject->fields[lastQuest + 2] = 0x00010002;
+    const auto parsedLog = logGame.questLog();
+    assert(parsedLog.size() == 2 && parsedLog[0].slot == 0 && parsedLog[0].complete && parsedLog[0].failed &&
+           parsedLog[0].kills[0] == 0x1234 && parsedLog[0].kills[1] == 0x2345 &&
+           parsedLog[0].kills[2] == 0x3456 && parsedLog[0].kills[3] == 0x4567 &&
+           parsedLog[0].timer == 123456 && parsedLog[1].slot == 24 && parsedLog[1].id == 625);
 
     assert(game.handle(0x17D, gossip.b, 2190));
     game.selectGossip(0, 2200);

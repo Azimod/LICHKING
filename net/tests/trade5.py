@@ -15,7 +15,7 @@ from stage5 import (RESULTS5, SPAWN, CREATURE_GUID, create, values, update_packe
                     position_block, UF_ALL)
 from life5 import WorldLife, ITEMS, ITEM_FLAGS, item_query_response, ITEM_HI, INV, COIN
 
-QLOG = 198                      # PLAYER_QUEST_LOG_1_1
+QLOG = 158                      # PLAYER_QUEST_LOG_1_1
 BUYBACK_GUID, BUYBACK_PRICE = 0x270, 0x4CA
 ITEMS.update({
     159: ("Refreshing Spring Water", 0, 0, 1, 0, 20, 0, 430, 0, 1),
@@ -47,20 +47,25 @@ QUESTS = {   # id: (title, level, objectives text, details, kills [(entry, count
 
 def quest_query_response(qid):
     title, lvl, obj, det, kills, items, money, xp, choices = QUESTS[qid]
-    b = struct.pack("<IIIII", qid, 2, lvl, 9, 0)                # id, method, level, zone (Northshire), type
-    b += struct.pack("<IIII", 0, 0, 0, 0) + struct.pack("<I", 0)  # rep objective, opposite rep, next in chain
-    b += struct.pack("<IIIII", money, 0, 0, 0, 0)               # money, money at max level, spell, source item, flags
+    b = struct.pack("<IIIII", qid, 2, lvl, 1, 9)               # id, method, level, minimum level, sort
+    b += struct.pack("<II", 0, 0) + struct.pack("<IIII", 0, 0, 0, 0)
+    b += struct.pack("<II", 0, xp)                              # next quest, XP difficulty
+    b += struct.pack("<III", money, 0, 0) + struct.pack("<I", 0)
+    b += struct.pack("<If", 0, 0.0)                             # honor, kill honor
+    b += struct.pack("<IIIIIII", 0, 0, 0, 0, 0, 0, 0)           # start item, flags, title, kills, talents, arena, faction flags
     b += b"".join(struct.pack("<II", 0, 0) for _ in range(4))
     ch = choices + [0] * (6 - len(choices))
     b += b"".join(struct.pack("<II", c, 1 if c else 0) for c in ch)
+    b += struct.pack("<15I", *([0] * 15))                       # reward faction IDs, values and overrides
     b += struct.pack("<IffI", 0, 0.0, 0.0, 0)
-    b += title.encode() + b"\0" + obj.encode() + b"\0" + det.encode() + b"\0" + b"Return to Deputy Willem.\0"
+    b += title.encode() + b"\0" + obj.encode() + b"\0" + det.encode() + b"\0" + b"\0" + b"Return to Deputy Willem.\0"
     objs = []
     for k in range(4):
         e, c = kills[k] if k < len(kills) else (0, 0)
-        it, ic = items[k] if k < len(items) else (0, 0)
-        objs.append(struct.pack("<IIII", e, c, it, ic))
+        objs.append(struct.pack("<IIII", e, c, 0, 0))
     b += b"".join(objs)
+    item_objectives = items + [(0, 0)] * (6 - len(items))
+    b += b"".join(struct.pack("<II", it, ic) for it, ic in item_objectives)
     b += b"".join(((b"Kobold Vermin slain\0" if k == 0 and kills else b"\0")) for k in range(4))
     return b
 
@@ -146,8 +151,9 @@ class WorldTrade(WorldLife):
         reps[7] = (0x01, 0); reps[13] = (0x03, 0); reps[20] = (0x01, 2000)
         self.send(0x122, struct.pack("<I", 64) + b"".join(struct.pack("<Bi", fl, st) for fl, st in reps))
         self.standing = {7: 0, 13: 0, 20: 2000}
-        self.qlog = [0] * 20          # quest id per slot
-        self.qcount = [0] * 20        # packed counters + state
+        self.qlog = [0] * 25          # quest id per slot
+        self.qcount = [0] * 25        # first uint16 objective counter
+        self.qcomplete = [False] * 25
         self.done = set()
         self.events = []
         self.dead = self.ghost = False
@@ -162,8 +168,13 @@ class WorldTrade(WorldLife):
         self.send(0x0A9, update_packet([values(self.me, {COIN: self.coinage})]))
     def qlog_values(self):
         f = {}
-        for s in range(20):
-            f[QLOG + 3 * s] = self.qlog[s]; f[QLOG + 3 * s + 1] = self.qcount[s]; f[QLOG + 3 * s + 2] = 0
+        for s in range(25):
+            base = QLOG + 5 * s
+            f[base] = self.qlog[s]
+            f[base + 1] = 1 if self.qcomplete[s] else 0
+            f[base + 2] = self.qcount[s]
+            f[base + 3] = 0
+            f[base + 4] = 0
         return values(self.me, f)
     def slot_of(self, qid): return self.qlog.index(qid) if qid in self.qlog else -1
     def status_for(self, g):
@@ -171,7 +182,7 @@ class WorldTrade(WorldLife):
             s = self.slot_of(7)
             if 7 in self.done: return 0
             if s < 0: return 5
-            return 4 if self.qcount[s] >> 24 & 1 else 3
+            return 4 if self.qcomplete[s] else 3
         if g == self.mcbride:
             return 5 if (33 not in self.qlog) else 3
         if g == self.poster:
@@ -191,14 +202,14 @@ class WorldTrade(WorldLife):
         self.send(0x0AA, struct.pack("<Q", g))
     def kill_progress(self, n):
         s = self.slot_of(7)
-        self.qcount[s] = (self.qcount[s] & ~0x3F) | n
+        self.qcount[s] = n
         self.send(0x199, struct.pack("<IIIIQ", 7, 6, n, 2, CREATURE_GUID(6, 50 + n)))   # SMSG_QUESTUPDATE_ADD_KILL
         self.send(0x0A9, update_packet([self.qlog_values()]))
     def meat_drop(self):
         self.send(0x19A, struct.pack("<II", 750, 1))        # ADD_ITEM before the item itself, as vMaNGOS does
         self.meat = self.give_item(750, 1)
         s = self.slot_of(7)
-        self.qcount[s] |= 1 << 24                            # QUEST_STATE_COMPLETE in byte 3
+        self.qcomplete[s] = True
         self.send(0x198, struct.pack("<I", 7))               # SMSG_QUESTUPDATE_COMPLETE
         self.send(0x0A9, update_packet([self.qlog_values()]))
     def gossip(self, g, text_id, options, quests):
@@ -262,7 +273,7 @@ class WorldTrade(WorldLife):
                 self.send(0x160, struct.pack("<QBIB", g, 1, 0, 1) + struct.pack("<BIIIIIB", 0, 11119, 1, 1000 + 11119, 0, 0, 0))
             elif g == self.poster:
                 b = struct.pack("<Q", g) + b"WANTED: Hogger\0" + struct.pack("<II", 0, 0) + bytes([1])
-                b += struct.pack("<III", 176, 5, 10) + b"Wanted: Hogger\0"
+                b += struct.pack("<IIIIB", 176, 5, 10, 0, 0) + b"Wanted: Hogger\0"
                 self.send(0x185, b)
             else:
                 self.err(f"use of object {g:x}")
@@ -296,7 +307,7 @@ class WorldTrade(WorldLife):
             if g not in (self.willem, self.mcbride, self.poster): self.err(f"status query for a non quest giver {g:x}")
             st = self.status_for(g)
             if g == self.willem: T["status_answers"].append(st)
-            self.send(0x183, struct.pack("<QI", g, st))
+            self.send(0x183, struct.pack("<QB", g, st))
             return True
         if op == 0x05C:                                # CMSG_QUEST_QUERY u32
             if len(body) != 4: self.err("QUEST_QUERY size")
@@ -340,22 +351,25 @@ class WorldTrade(WorldLife):
             if g != self.mcbride: self.err("QUESTGIVER_HELLO to someone else")
             b = struct.pack("<Q", g) + b"Greetings, $N. Northshire needs you.\0" + struct.pack("<II", 0, 0)
             qs = [(33, 5), (783, 5)] if 33 not in self.qlog else [(33, 3), (783, 5)]
-            b += bytes([len(qs)]) + b"".join(struct.pack("<III", q, ic, QUESTS[q][1]) + QUESTS[q][0].encode() + b"\0" for q, ic in qs)
+            b += bytes([len(qs)]) + b"".join(struct.pack("<IIIIB", q, ic, QUESTS[q][1], 0, 0) +
+                                                QUESTS[q][0].encode() + b"\0" for q, ic in qs)
             self.send(0x185, b)
             return True
-        if op == 0x186:                                # CMSG_QUESTGIVER_QUERY_QUEST u64, u32
-            if len(body) != 12: self.err("QUERY_QUEST size")
-            g, qid = struct.unpack("<QI", body)
+        if op == 0x186:                                # CMSG_QUESTGIVER_QUERY_QUEST u64, u32, u8
+            if len(body) != 13: self.err("QUERY_QUEST size")
+            g, qid, respond = struct.unpack("<QIB", body)
+            if respond: self.err("QUERY_QUEST RespondToGiver")
             T["quest_flow"].append(["query", qid])
             if self.slot_of(qid) >= 0: self.err(f"QUERY_QUEST for quest {qid} in the log (should ask for completion)")
             self.details(g, qid)
             return True
-        if op == 0x189:                                # CMSG_QUESTGIVER_ACCEPT_QUEST u64, u32
-            if len(body) != 12: self.err("ACCEPT_QUEST size")
-            g, qid = struct.unpack("<QI", body)
+        if op == 0x189:                                # CMSG_QUESTGIVER_ACCEPT_QUEST u64, u32, u32
+            if len(body) != 16: self.err("ACCEPT_QUEST size")
+            g, qid, start_cheat = struct.unpack("<QII", body)
+            if start_cheat: self.err("ACCEPT_QUEST StartCheat")
             T["quest_flow"].append(["accept", qid])
             s = self.qlog.index(0)
-            self.qlog[s] = qid; self.qcount[s] = 0
+            self.qlog[s] = qid; self.qcount[s] = 0; self.qcomplete[s] = False
             self.send(0x0A9, update_packet([self.qlog_values()]))
             self.send(0x17E, b"")                       # CloseGossip -> SMSG_GOSSIP_COMPLETE
             if qid == 7:
@@ -368,9 +382,9 @@ class WorldTrade(WorldLife):
             g, qid = struct.unpack("<QI", body)
             T["quest_flow"].append(["complete", qid])
             s = self.slot_of(qid)
-            done = s >= 0 and bool(self.qcount[s] >> 24 & 1)
+            done = s >= 0 and self.qcomplete[s]
             b = struct.pack("<QI", g, qid) + QUESTS[qid][0].encode() + b"\0" + b"Do you have the meat, $N?\0"
-            b += struct.pack("<IIII", 0, 0, 0, 0) + item_lines([750]) + struct.pack("<IIII", 2, 3 if done else 0, 4, 8)
+            b += struct.pack("<IIIIII", 0, 0, 0, 0x40, 2, 0) + item_lines([750]) + struct.pack("<IIII", 2, 3 if done else 0, 4, 8)
             self.send(0x18B, b)
             return True
         if op == 0x18C:                                # CMSG_QUESTGIVER_REQUEST_REWARD u64, u32
@@ -378,8 +392,10 @@ class WorldTrade(WorldLife):
             T["quest_flow"].append(["reward?", qid])
             title, lvl, obj, det, kills, items, money, xp, choices = QUESTS[qid]
             b = struct.pack("<QI", g, qid) + title.encode() + b"\0" + b"Well done, $N. Take one of these.\0"
-            b += struct.pack("<II", 1, 1) + struct.pack("<II", 0, 1)            # auto finish, 1 emote (delay, emote)
-            b += item_lines(choices) + item_lines([]) + struct.pack("<III", money, 0, 0)
+            b += struct.pack("<BIII", 1, 0x40, 2, 1) + struct.pack("<II", 0, 1)
+            b += item_lines(choices) + item_lines([])
+            b += struct.pack("<IIIf", money, xp, 0, 0.0) + struct.pack("<IIIIIII", 0, 0, 0, 0, 0, 0, 0)
+            b += struct.pack("<5I5i5i", *([0] * 5), *([0] * 5), *([0] * 5))
             self.send(0x18D, b)
             return True
         if op == 0x18E:                                # CMSG_QUESTGIVER_CHOOSE_REWARD u64, u32, u32
@@ -388,7 +404,7 @@ class WorldTrade(WorldLife):
             T["quest_flow"].append(["choose", qid, choice])
             s = self.slot_of(qid)
             title, lvl, obj, det, kills, items, money, xp, choices = QUESTS[qid]
-            self.qlog[s] = 0; self.qcount[s] = 0; self.done.add(qid)
+            self.qlog[s] = 0; self.qcount[s] = 0; self.qcomplete[s] = False; self.done.add(qid)
             if self.meat: self.take_item(self.meat); self.meat = None
             self.give_item(choices[choice], 1)
             self.coinage += money
@@ -406,7 +422,7 @@ class WorldTrade(WorldLife):
             if len(body) != 1: self.err("REMOVE_QUEST size")
             s = body[0]
             T["removed"].append([s, self.qlog[s]])
-            self.qlog[s] = 0; self.qcount[s] = 0
+            self.qlog[s] = 0; self.qcount[s] = 0; self.qcomplete[s] = False
             self.send(0x0A9, update_packet([self.qlog_values()]))
             return True
         # ---- vendor

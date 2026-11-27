@@ -114,7 +114,7 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < s.trainer.spells.size() && i < 4; ++i) (void)s.trainSpell(i, 1000500);
         if (s.trainer.spells.size() > 512) { std::printf("FAIL: trainer unbounded\n"); return 1; }
         if (s.vendor.items.size() > 255 || s.questDialog.list.size() > 32 || s.questDialog.choices.size() > 6 ||
-            s.questDialog.rewards.size() > 4 || s.questDialog.required.size() > 6 || s.questLog().size() > 20) {
+            s.questDialog.rewards.size() > 4 || s.questDialog.required.size() > 6 || s.questLog().size() > 25) {
             std::printf("FAIL: vendor / quest window unbounded\n");
             return 1;
         }

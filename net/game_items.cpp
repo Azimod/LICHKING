@@ -367,13 +367,14 @@ void GameSession::useItem(const InvItem& it, uint32_t nowMs, const WorldObject* 
     uint8_t index = 0;
     const uint32_t useSpell = itemUseSpell(itemInfoIfKnown(it.entry), &index);
     // 7.07: "This Item Begins a Quest" without a spell of its own (A Mysterious Message, Kodo Hide Bag ...): the original client asks
-    // the item itself for its quest - CMSG_QUESTGIVER_QUERY_QUEST u64 item, u32 quest (vMaNGOS HandleQuestgiverQueryQuestOpcode
+    // the item itself for its quest - CMSG_QUESTGIVER_QUERY_QUEST u64 item, u32 quest, u8 RespondToGiver
     // takes an item guid; Item::HasQuest = StartQuest) and the server answers with the quest's details. CMSG_USE_ITEM on such an
     // item has no spell slot to cast, and the server answers EQUIP_ERR_ITEM_NOT_FOUND ("Item not found").
     if (const ItemInfo* qi = itemInfoIfKnown(it.entry); qi && qi->startQuest && !useSpell && it.guid) {
         Writer q;
         q.u64(it.guid);
         q.u32(qi->startQuest);
+        q.u8(0);
         send(kCmsgQuestgiverQueryQuest, q.b, nowMs);
         return;
     }
