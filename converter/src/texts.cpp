@@ -69,6 +69,30 @@ bool exportTalents(const DataDir& data, const std::string& path, bool verbose) {
     return true;
 }
 
+// CurrencyTypes.dbc: ID, ItemID, CategoryID, localized Name[16], localized InventoryIcon[16].
+bool exportCurrencies(const DataDir& data, const std::string& path, bool verbose) {
+    DbcTable t;
+    if (!t.load(data, "CurrencyTypes.dbc") || t.fields < 35) {
+        std::fprintf(stderr, "currencies: CurrencyTypes.dbc not found or has an unsupported layout\n");
+        return false;
+    }
+    std::string out = "# wow3ds currencies: C id itemId categoryId name iconId\n";
+    size_t n = 0;
+    for (uint32_t r = 0; r < t.records; ++r) {
+        const uint32_t id = t.u32(r, 0), itemId = t.u32(r, 1);
+        if (!id) continue;
+        const std::string name = firstLocale(t, r, 3, 19);
+        if (name.empty()) continue;
+        out += "C\t" + std::to_string(id) + "\t" + std::to_string(itemId) + "\t" +
+               std::to_string(t.u32(r, 2)) + "\t" + name + "\t" + firstLocale(t, r, 19, 35) + "\n";
+        ++n;
+    }
+    if (!writeText(path, out)) return false;
+    std::printf("  currencies: %zu records written to %s\n", n, path.c_str());
+    (void)verbose;
+    return true;
+}
+
 // skills.txt: "S id category name description" per SkillLine.dbc row (WotLK DisplayName[16] 3-18, Description[16] 20-35).
 // Categories: 5 attributes, 6 weapon, 7 class, 8 armor, 9 secondary
 // professions, 10 languages, 11 professions, 12 not shown (-1: also not shown).

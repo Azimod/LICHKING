@@ -126,7 +126,7 @@ public:
         // UI stages 1-6
         Pin, SubView, TargetUnit, CancelCast, ConfirmYes, ConfirmNo, TrackQuest, SpellPick,
         MapMode, MapZoom, MapTap, MapUnits, MapQuests, ChatChannel, ChatWrite, ChatScroll, ChatPhrases, PhrasePick,
-        TalentTree, TalentPick, TalentLearn,
+        TalentTree, TalentPick, TalentLearn, TalentSpec,
         SkillPick, SkillHeader, SkillAbandon,   // 6.19: the skills page
         SocialPick, FriendAdd, FriendRemove, IgnoreAdd, IgnoreRemove, Whisper, GroupInvite, GroupLeave, GroupKick,
         GroupPromote, GuildRefresh, GuildAccept, GuildDecline,

@@ -587,6 +587,8 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 talentPointsFromInfo_ = unspent;
                 talentInfoSeen_ = true;
                 glyphInfoSeen_ = true;
+                activeTalentGroup_ = activeSpec;
+                talentGroupCount_ = specCount;
             }
             return true;
         }

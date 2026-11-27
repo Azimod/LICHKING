@@ -17,7 +17,7 @@ enum : uint16_t {
     CMSG_AREATRIGGER = 0x0B4, SMSG_AREA_TRIGGER_MESSAGE = 0x2B8,
     CMSG_BANKER_ACTIVATE = 0x1B7, SMSG_SHOW_BANK = 0x1B8, CMSG_BUY_BANK_SLOT = 0x1B9, SMSG_BUY_BANK_SLOT_RESULT = 0x1BA,
     CMSG_AUTOSTORE_BANK_ITEM = 0x282, CMSG_AUTOBANK_ITEM = 0x283,
-    CMSG_LEARN_TALENT = 0x251,
+    CMSG_LEARN_TALENT = 0x251, CMSG_SET_ACTIVE_TALENT_GROUP_OBSOLETE = 0x4C1,
     CMSG_UNLEARN_SKILL = 0x202,
 };
 constexpr uint16_t kCharacterPoints1 = 1102;   // PLAYER_CHARACTER_POINTS1
@@ -218,6 +218,17 @@ bool GameSession::learnTalent(uint32_t talentId, uint32_t nowMs) {
     w.u32(talentId);
     w.u32((uint32_t)rank);   // the rank index to learn (0 = the first)
     send(CMSG_LEARN_TALENT, w.b, nowMs);
+    return true;
+}
+
+bool GameSession::setActiveTalentGroup(uint8_t group, uint32_t nowMs) {
+    if (talentGroupCount_ < 2 || group >= talentGroupCount_) {
+        fail("No secondary talent specialization is available.", nowMs);
+        return false;
+    }
+    Writer w;
+    w.u32(group);
+    send(CMSG_SET_ACTIVE_TALENT_GROUP_OBSOLETE, w.b, nowMs);
     return true;
 }
 

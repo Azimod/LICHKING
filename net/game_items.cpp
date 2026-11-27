@@ -1,10 +1,10 @@
 // game_items.cpp — items of GameSession (stage 5.10): item queries, the character's inventory from its
 // update fields, the loot window, use / equip / unequip / destroy, item push results and inventory errors.
 //
-// Layouts from vMaNGOS (1.12.1): WorldSession::HandleItemQuerySingleOpcode (static item data, 10 stats,
+// Layouts from TrinityCore 3.3.5a: WorldSession::HandleItemQuerySingleOpcode (static item data, 10 stats,
 // 5 damages, 5 spells), WorldPackets::Item (AutoEquipItem, AutoStoreBagItem, DestroyItem,
 // InventoryChangeFailure, ItemPushResult), WorldPackets::Spell::UseItem, WorldPackets::Loot (LootResponse,
-// LootRemoved, LootMoneyNotify). Field indices from UpdateFields_1_12_1.h (see objects.hpp).
+// LootRemoved, LootMoneyNotify). Field indices from UpdateFields.h (see objects.hpp).
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -597,11 +597,13 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             i.entry = entry;
             i.cls = r.u32();
             i.subclass = r.u32();
+            r.u32();                            // sound override subclass
             i.name = r.cstr();
             r.cstr(); r.cstr(); r.cstr();   // names 2..4: always empty
             i.displayId = r.u32();
             i.quality = r.u32();
             i.flags = r.u32();
+            r.u32();                            // flagsExtra
             i.buyPrice = r.u32();
             i.sellPrice = r.u32();
             i.inventoryType = r.u32();

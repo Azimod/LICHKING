@@ -23,6 +23,26 @@ std::vector<std::string> fields(const char* line) {
 uint32_t num(const std::string& s) { return (uint32_t)strtoul(s.c_str(), nullptr, 10); }
 }  // namespace
 
+bool CurrencyTable::load(const char* path) {
+    FILE* f = fopen(path, "r");
+    if (!f) return false;
+    currencies_.clear();
+    char line[1024];
+    while (fgets(line, sizeof line, f)) {
+        std::vector<std::string> c = fields(line);
+        if (c[0] != "C" || c.size() < 6) continue;
+        CurrencyType currency;
+        currency.id = num(c[1]);
+        currency.itemId = num(c[2]);
+        currency.categoryId = num(c[3]);
+        currency.name = c[4];
+        currency.iconId = c[5];
+        if (currency.id && !currency.name.empty()) currencies_.push_back(std::move(currency));
+    }
+    fclose(f);
+    return !currencies_.empty();
+}
+
 int Talent::maxRank() const {
     int n = 0;
     for (int k = 0; k < 5; ++k)

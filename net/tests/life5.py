@@ -44,8 +44,8 @@ L = RESULTS5["life"]
 def item_query_response(entry):
     if entry not in ITEMS: return struct.pack("<I", entry | 0x80000000)
     name, cls, sub, q, inv, stack, slots, spell, dur, sell = ITEMS[entry]
-    b = struct.pack("<III", entry, cls, sub) + name.encode() + b"\0" + b"\0\0\0"
-    b += struct.pack("<IIIII", 1000 + entry, q, ITEM_FLAGS.get(entry, 0), sell * 4, sell)  # display, quality, flags, buy, sell
+    b = struct.pack("<IIII", entry, cls, sub, 0) + name.encode() + b"\0" + b"\0\0\0"
+    b += struct.pack("<IIIIII", 1000 + entry, q, ITEM_FLAGS.get(entry, 0), 0, sell * 4, sell)  # display, quality, flags, flagsExtra, buy, sell
     b += struct.pack("<IIIII", inv, 0xFFFFFFFF, 0xFFFFFFFF, 1, 0)                         # inv type, classes, races, ilvl, req lvl
     b += struct.pack("<7I", 0, 0, 0, 0, 0, 0, 0)                                          # skill .. rep rank
     b += struct.pack("<III", 0, stack, slots)                                             # max count, stackable, slots

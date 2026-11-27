@@ -350,6 +350,7 @@ int main(int argc, char** argv) {
         exportSpellDescriptions(data, textDir() + "spelldesc.bin", o.verbose);
         exportFactions(data, textDir() + "factions.txt", o.verbose);
         exportTalents(data, textDir() + "talents.txt", o.verbose);
+        exportCurrencies(data, textDir() + "currencies.txt", o.verbose);
         exportSkills(data, textDir() + "skills.txt", o.verbose);
         exportRecipes(data, textDir() + "recipes.txt", o.verbose);
         exportTaxi(data, textDir() + "taxi.txt", o.verbose);
@@ -373,6 +374,7 @@ int main(int argc, char** argv) {
         exportSpellDescriptions(data, textDir() + "spelldesc.bin", o.verbose);
         bool facts = exportFactions(data, textDir() + "factions.txt", o.verbose);
         exportTalents(data, textDir() + "talents.txt", o.verbose);
+        exportCurrencies(data, textDir() + "currencies.txt", o.verbose);
         exportSkills(data, textDir() + "skills.txt", o.verbose);
         exportRecipes(data, textDir() + "recipes.txt", o.verbose);
         exportTaxi(data, textDir() + "taxi.txt", o.verbose);
@@ -460,6 +462,7 @@ int main(int argc, char** argv) {
         exportSpellDescriptions(data, textDir() + "spelldesc.bin", o.verbose);
         exportFactions(data, textDir() + "factions.txt", o.verbose);
         exportTalents(data, textDir() + "talents.txt", o.verbose);
+        exportCurrencies(data, textDir() + "currencies.txt", o.verbose);
         exportSkills(data, textDir() + "skills.txt", o.verbose);
         exportRecipes(data, textDir() + "recipes.txt", o.verbose);
         exportTaxi(data, textDir() + "taxi.txt", o.verbose);

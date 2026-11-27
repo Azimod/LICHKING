@@ -925,6 +925,8 @@ public:
     struct RuneState { uint8_t type = 0, progress = 255; bool seen = false; };
     std::array<RuneState, 6> runes{};
     uint32_t runePowerMask = 0, runePowerMs = 0;
+    uint64_t comboTarget = 0;
+    uint8_t comboPoints = 0;
     // ---- auras (stage 5.16)
     std::vector<AuraView> auras(const WorldObject& o, uint32_t nowMs) const;   // buffs first, then debuffs
     bool cancelAura(uint32_t spell, uint32_t nowMs);   // CMSG_CANCEL_AURA (our own buffs that can be cancelled)
@@ -1062,9 +1064,13 @@ public:
     uint32_t flights = 0;
     // ---- talents (UI stage 4)
     TalentTable talents;                                 // talents.txt
+    CurrencyTable currencies;                            // currencies.txt (CurrencyTypes.dbc)
     uint32_t talentPoints() const;                       // PLAYER_CHARACTER_POINTS1
     int talentRank(const Talent& t) const;               // ranks learned (from the spell book)
     uint32_t glyphId(uint8_t slot) const;                 // active spec's glyph property id, falling back to player update fields
+    uint8_t activeTalentGroup() const { return activeTalentGroup_; }
+    uint8_t talentGroupCount() const { return talentGroupCount_; }
+    bool setActiveTalentGroup(uint8_t group, uint32_t nowMs);
     // CMSG_LEARN_TALENT for the next rank; false + a line when it cannot be learned (points, tier, prerequisite).
     bool learnTalent(uint32_t talentId, uint32_t nowMs);
     uint32_t classId() const;                            // UNIT_BYTES_0 byte 1
@@ -1161,6 +1167,7 @@ private:
     bool handlePet(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     bool talentInfoSeen_ = false;
     uint32_t talentPointsFromInfo_ = 0;
+    uint8_t activeTalentGroup_ = 0, talentGroupCount_ = 0;
     std::unordered_map<uint32_t, uint8_t> talentRanks_;
     std::array<uint16_t, 6> glyphs_{};
     bool glyphInfoSeen_ = false;

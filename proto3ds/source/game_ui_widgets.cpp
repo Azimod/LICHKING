@@ -364,7 +364,7 @@ std::string GameUi::panelTitle(w3n::GameSession& g, Panel p) const {
     switch (tab_) {
         case Tab::Combat: return tr("Combat", "Бой");
         case Tab::Map: return tr("Map", "Карта");
-        case Tab::Bags: case Tab::Gear: return subBags_ ? tr("Equipment", "Экипировка") : tr("Bags", "Сумки");
+        case Tab::Bags: case Tab::Gear: return subBags_ == 2 ? tr("Currencies", "Монеты") : subBags_ ? tr("Equipment", "Экипировка") : tr("Bags", "Сумки");
         case Tab::Spells: return subSpells_ == 4 ? tr("Glyphs", "Символы") : subSpells_ == 3 ? tr("Crafting", "Ремёсла") : subSpells_ == 2 ? tr("Skills", "Навыки") : subSpells_ ? tr("Talents", "Таланты") : tr("Spellbook", "Книга заклинаний");
         case Tab::Quests: return tr("Quest log", "Журнал заданий");
         case Tab::Chat: return tr("Chat", "Чат");

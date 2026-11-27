@@ -139,6 +139,19 @@ open(os.path.join(out, "DBFilesClient", "SkillLine.dbc"), "wb").write(dbc(38, _r
 open(os.path.join(out, "DBFilesClient", "SkillLineAbility.dbc"), "wb").write(
     dbc(12, [r + [0] * 9 for r in [[1, 26, 78], [2, 26, 284], [3, 26, 6673], [4, 38, 1752], [5, 38, 1776], [6, 51, 3044], [7, 51, 75], [8, 186, 7863], [9, 186, 2657], [10, 26, 12345]]], b"\0"))
 
+# CurrencyTypes.dbc: ID, ItemID, CategoryID, Name[16], InventoryIcon[16].
+_currency_strings = b"\0"
+def _currency_s(t):
+    global _currency_strings
+    off = len(_currency_strings)
+    _currency_strings += t.encode() + b"\0"
+    return off
+_currency = [22, 49426, 2] + [_currency_s("Emblem of Triumph")] + [0] * 15 + \
+            [_currency_s("Interface\\Icons\\INV_Misc_Token_ArgentDawn3")] + [0] * 15
+if locale == "esES":
+    _currency[9] = _currency_s("Emblema de triunfo")
+open(os.path.join(out, "DBFilesClient", "CurrencyTypes.dbc"), "wb").write(dbc(35, [_currency], _currency_strings))
+
 # UI activities: localized labels and the WotLK 3.3.5a columns consumed by texts.cpp.
 _ach = b"\0"
 def _ach_s(t):

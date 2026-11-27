@@ -398,6 +398,7 @@ void LoginFlow::loadDataTables() {
     load(game_.spellNames, "spells.txt");   // optional, from w3dconv
     if (!game_.factions.loaded()) load(game_.factions, "factions.txt");
     if (!game_.talents.loaded()) load(game_.talents, "talents.txt");
+    if (!game_.currencies.loaded()) load(game_.currencies, "currencies.txt");
     if (!game_.spellDesc.loaded()) load(game_.spellDesc, "spelldesc.bin");
     if (!game_.skills.loaded()) load(game_.skills, "skills.txt");
     if (!game_.recipes.loaded()) load(game_.recipes, "recipes.txt");

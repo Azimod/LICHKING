@@ -751,7 +751,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     l.fade = rest ? 150 : 255;
     if (me) {
         unitFrame(l, in, *me, true, kPlayerFrameX, kFrameY);
-        for (size_t i = 0; i < g.runes.size(); ++i) {
+        for (size_t i = 0; g.classId() == 6 && i < g.runes.size(); ++i) {
             const w3n::GameSession::RuneState& rune = g.runes[i];
             if (!rune.seen) continue;
             const int x = 4 + (int)i * 20, y = kFrameY + (int)(100 * kFrameScale) + 20;
@@ -802,6 +802,12 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         if (pu->isUnitLike() && !pu->self) petFrame(l, in, *pu, 6, kFrameY + (int)(100 * kFrameScale) + 22);
     if (tgt) {
         unitFrame(l, in, *tgt, false, kTargetFrameX, kFrameY);
+        if ((g.classId() == 4 || g.classId() == 11) && g.comboPoints && g.comboTarget == tgt->guid) {
+            const FrameGeo fg{kTargetFrameX, kFrameY, false};
+            const int x = (int)lroundf(fg.x(kPortraitCx)), y = (int)lroundf(fg.y(kPortraitCy));
+            l.rect(x - 9, y - 10, 18, 18, hudRgba(0, 0, 0, 190));
+            l.textCentered(x, y - 7, std::to_string(g.comboPoints), hudRgba(255, 220, 60), true);
+        }
         const int tx = kTargetFrameX + 2, tw = (int)(150 * kFrameScale);
         int ay = kFrameY + (int)(84 * kFrameScale);
         // the target's cast under its frame, like the original's target spell bar: the spell's icon, a yellow bar

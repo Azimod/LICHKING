@@ -28,6 +28,8 @@ grep -q "^R	186	7863	0	0	0	1	0	1	-	10940:1	4:0:256$" "$OUT/sd/recipes.txt" && gr
 # 6.19: skills.txt - the category is kept, the nameless row skipped, tabs / newlines of a description flattened
 printf 'S\t43\t6\tSwords\t\nS\t186\t11\tMining\tOre and rock\nS\t98\t10\tLanguage: Common\t\n' > "$OUT/skills.expect"
 diff <(grep "^S" "$OUT/sd/skills.txt") "$OUT/skills.expect" && echo "SKILLS: PASS"
+printf 'C\t22\t49426\t2\tEmblem of Triumph\tInterface\\Icons\\INV_Misc_Token_ArgentDawn3\n' > "$OUT/currencies.expect"
+diff <(grep "^C" "$OUT/sd/currencies.txt") "$OUT/currencies.expect" && echo "CURRENCIES: PASS"
 # UI activities: category parents, localized data columns, and queue level/map metadata.
 printf 'A\t6\t92\t0\tLevel 10\tReach level 10\t10\t134\n' > "$OUT/achievements.expect"
 diff <(grep -v '^#' "$OUT/sd/achievements.txt") "$OUT/achievements.expect" && echo "ACHIEVEMENTS: PASS"
@@ -76,6 +78,7 @@ diff "$OUT/locales_es.txt" "$OUT/locales_es.expect" && echo "AVAILABLE LANGUAGES
 "$B/w3dconv" --data "$OUT/data_es" --locale enUS --texts-only -o "$OUT/sd_en/test.w3dp" > /dev/null
 grep -q "$(printf '78\tES: Heroic Strike\tES: Rank 1')" "$OUT/sd_es/spells.txt" && echo "LOCALE SPELL NAMES: PASS"
 grep -q "$(printf 'S\t43\t6\tES: Swords\t')" "$OUT/sd_es/skills.txt" && echo "LOCALE SKILLS: PASS"
+grep -q "$(printf 'C\t22\t49426\t2\tEmblema de triunfo\t')" "$OUT/sd_es/currencies.txt" && echo "LOCALE CURRENCIES: PASS"
 grep -q "ES:" "$OUT/sd_es/factions.txt" && echo "LOCALE FACTIONS: PASS"
 grep -q "$(printf '78\tHeroic Strike\tRank 1')" "$OUT/sd_en/spells.txt" && ! grep -q "ES:" "$OUT/sd_en/spells.txt" && echo "LOCALE ENGLISH FALLBACK: PASS"
 python3 - "$OUT/sd_es/spelldesc.bin" <<'PY'

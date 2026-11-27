@@ -13,6 +13,28 @@ static int g_fail = 0, g_ok = 0;
 #define CHECK(c, ...) do { if (c) ++g_ok; else { ++g_fail; std::printf("FAIL line %d: ", __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
 
 int main() {
+    {   // WotLK 3.3.5a has SoundOverrideSubclass before Name[4] and FlagsExtra after Flags.
+        GameSession query;
+        Writer packet;
+        packet.u32(123456);
+        packet.u32(4); packet.u32(8); packet.u32(0);
+        packet.cstr("Pantalones de malla doble");
+        packet.cstr(""); packet.cstr(""); packet.cstr("");
+        packet.u32(987); packet.u32(3); packet.u32(0); packet.u32(0);
+        for (int i = 0; i < 17; ++i) packet.u32(0);  // price through container slots
+        for (int i = 0; i < 20; ++i) packet.u32(0);  // ten stat pairs
+        for (int i = 0; i < 5; ++i) { packet.f32(0); packet.f32(0); packet.u32(0); }
+        for (int i = 0; i < 9; ++i) packet.u32(0);  // armor, resistances, delay, ammo
+        packet.f32(0);
+        for (int i = 0; i < 5 * 6; ++i) packet.u32(0);
+        packet.u32(0); packet.cstr("");
+        for (int i = 0; i < 3 + 2 + 5 + 1; ++i) packet.u32(0);
+        query.handle(0x058, packet.b, 1);
+        const ItemInfo* info = query.itemInfoIfKnown(123456);
+        CHECK(info && info->name == "Pantalones de malla doble", "WotLK item name starts after SoundOverrideSubclass");
+        CHECK(info && info->subclass == 8 && info->quality == 3 && info->displayId == 987,
+              "subclass, display ID and quality use their exact WotLK offsets");
+    }
     GameSession s;
     const uint64_t me = 0x77, peon = 0xF130000027AC0001ull, chest = 0xF110000001230001ull;
     auto create = [&](uint64_t guid, uint8_t type, bool self, uint32_t entry) {

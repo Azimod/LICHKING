@@ -450,6 +450,7 @@ bool exportSpellNames(const DataDir& data, const std::string& path, bool verbose
 bool exportFactions(const DataDir& data, const std::string& path, bool verbose);
 // Talent trees (talents.txt) and flight masters (taxi.txt) for the 3DS client (UI stages 4/6).
 bool exportTalents(const DataDir& data, const std::string& path, bool verbose);
+bool exportCurrencies(const DataDir& data, const std::string& path, bool verbose);
 bool exportTaxi(const DataDir& data, const std::string& path, bool verbose);
 bool exportAchievements(const DataDir& data, const std::string& path, bool verbose);
 bool exportLfgDungeons(const DataDir& data, const std::string& path, bool verbose);

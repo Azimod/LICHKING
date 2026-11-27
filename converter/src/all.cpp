@@ -80,6 +80,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         exportSpellDescriptions(data, folder + "spelldesc.bin", o.verbose);
         exportFactions(data, folder + "factions.txt", o.verbose);
         exportTalents(data, folder + "talents.txt", o.verbose);
+        exportCurrencies(data, folder + "currencies.txt", o.verbose);
         exportSkills(data, folder + "skills.txt", o.verbose);
         exportRecipes(data, folder + "recipes.txt", o.verbose);
         exportTaxi(data, folder + "taxi.txt", o.verbose);

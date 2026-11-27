@@ -13,6 +13,7 @@ enum : uint16_t {
     SMSG_TIME_SYNC_REQ = 0x390, CMSG_TIME_SYNC_RESP = 0x391,
     SMSG_TUTORIAL_FLAGS = 0x0FD, CMSG_READY_FOR_ACCOUNT_DATA_TIMES = 0x4FF,
     SMSG_CONVERT_RUNE = 0x486, SMSG_RESYNC_RUNES = 0x487, SMSG_ADD_RUNE_POWER = 0x488,
+    SMSG_UPDATE_COMBO_POINTS = 0x39D,
     SMSG_ALL_ACHIEVEMENT_DATA = 0x47D, SMSG_ACHIEVEMENT_EARNED = 0x468,
     SMSG_LFG_PROPOSAL_UPDATE = 0x361, CMSG_LFG_PROPOSAL_RESULT = 0x362,
     CMSG_LFG_JOIN = 0x35C, CMSG_LFG_LEAVE = 0x35D, SMSG_LFG_UPDATE_PLAYER = 0x367,
@@ -529,6 +530,15 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             runePowerMask = r.u32();
             runePowerMs = r.bad ? 0 : nowMs;
             return true;
+        case SMSG_UPDATE_COMBO_POINTS: {
+            const uint64_t target = r.left() == 9 ? r.u64() : r.packedGuid();
+            const uint8_t points = r.u8();
+            if (!r.bad && points <= 5) {
+                comboTarget = target;
+                comboPoints = points;
+            }
+            return true;
+        }
         case SMSG_ACCOUNT_DATA_TIMES: {
             r.u32();
             r.u8();

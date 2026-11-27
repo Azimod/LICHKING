@@ -1,5 +1,5 @@
 // tables.hpp — static game data the 3DS client reads from text files written by w3dconv (UI stages 4/6):
-// talents.txt (TalentTab.dbc + Talent.dbc) and taxi.txt (TaxiNodes.dbc + TaxiPath.dbc). See converter/src/texts.cpp.
+// talents.txt, currencies.txt (CurrencyTypes.dbc), taxi.txt (TaxiNodes.dbc + TaxiPath.dbc). See converter/src/texts.cpp.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -14,6 +14,20 @@ struct Talent {
     uint32_t id = 0, tree = 0, row = 0, col = 0, reqTalent = 0, reqRank = 0;   // reqRank: 0-based rank index of reqTalent
     uint32_t rankSpell[5] = {0, 0, 0, 0, 0};
     int maxRank() const;                    // ranks that exist (1..5)
+};
+
+struct CurrencyType {
+    uint32_t id = 0, itemId = 0, categoryId = 0;
+    std::string name, iconId;
+};
+class CurrencyTable {
+public:
+    bool load(const char* path);
+    bool loaded() const { return !currencies_.empty(); }
+    void add(const CurrencyType& c) { currencies_.push_back(c); }
+    const std::vector<CurrencyType>& all() const { return currencies_; }
+private:
+    std::vector<CurrencyType> currencies_;
 };
 
 class TalentTable {

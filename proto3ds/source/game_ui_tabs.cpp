@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "game_ui.hpp"
 #include "text.hpp"
@@ -823,8 +824,44 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
 // ------------------------------------------------------------------ Equipment: the paper doll
 void GameUi::drawPaperDoll(w3n::GameSession& g, const Input& in) {
     (void)in;
-    btn(2, kTop + 2, 72, 18, tr("Bags", "Сумки"), Act::SubView, 0, Style::Toggle, Font::Small);
-    btn(76, kTop + 2, 84, 18, tr("Equipment", "Экипировка"), Act::SubView, 1, Style::ToggleOn, Font::Small);
+    btn(2, kTop + 2, 72, 18, tr("Bags", "Сумки"), Act::SubView, 0, subBags_ == 0 ? Style::ToggleOn : Style::Toggle, Font::Small);
+    btn(76, kTop + 2, 84, 18, tr("Equipment", "Экипировка"), Act::SubView, 1, subBags_ == 1 ? Style::ToggleOn : Style::Toggle, Font::Small);
+    btn(162, kTop + 2, 88, 18, tr("Currencies", "Монеты"), Act::SubView, 2, subBags_ == 2 ? Style::ToggleOn : Style::Toggle, Font::Small);
+    if (subBags_ == 2) {
+        window(2, kTop + 22, kTouchW - 4, kContentH - 24, true);
+        const w3n::WorldObject* me = g.selfObject();
+        char b[80];
+        snprintf(b, sizeof b, "%s: %u", tr("Honor", "Честь"),
+                 me ? (unsigned)me->field(w3n::UF::PLAYER_FIELD_HONOR_CURRENCY) : 0u);
+        list_.text(10, kTop + 28, b, kYellow, true);
+        snprintf(b, sizeof b, "%s: %u", tr("Arena points", "Очки арены"),
+                 me ? (unsigned)me->field(w3n::UF::PLAYER_FIELD_ARENA_CURRENCY) : 0u);
+        list_.text(10, kTop + 42, b, kYellow, true);
+        std::vector<std::pair<const w3n::CurrencyType*, uint32_t>> have;
+        for (const w3n::CurrencyType& currency : g.currencies.all()) {
+            const uint32_t count = currency.itemId ? g.itemCount(currency.itemId) : 0;
+            if (count) have.emplace_back(&currency, count);
+        }
+        const int per = 4;
+        const int pages = std::max(1, (int)(have.size() + per - 1) / per);
+        page_ = std::min(page_, pages - 1);
+        for (int i = 0; i < per; ++i) {
+            const int index = page_ * per + i;
+            if (index >= (int)have.size()) break;
+            const w3n::CurrencyType& currency = *have[index].first;
+            const int y = kTop + 60 + i * 27;
+            list_.rect(8, y, kTouchW - 16, 24, i % 2 ? kRowAlt : kRow);
+            ui::Image icon = itemIcon(g, currency.itemId);
+            if (icon.ok()) list_.image(11, y + 1, 22, 22, icon);
+            list_.textFit(39, y + 5, currency.name, 225, kText, false, Font::Small);
+            list_.textRight(kTouchW - 12, y + 5, std::to_string(have[index].second), kGold, true);
+        }
+        if (have.empty())
+            list_.text(10, kTop + 65, g.currencies.loaded() ? tr("No currency items in your bags.", "В сумках нет монет.")
+                                                             : tr("currencies.txt is missing", "Нет currencies.txt"), kGrey);
+        pager(kTabY - 24, page_, pages);
+        return;
+    }
     std::vector<w3n::InvItem> items = listed(g);   // equipped + the bag slots
     if (selected_ >= (int)items.size()) selected_ = std::max(0, (int)items.size() - 1);
     auto cellAt = [&](int slot, int x, int y, int size) {
@@ -962,6 +999,12 @@ void GameUi::drawTalents(w3n::GameSession& g, const Input& in) {
     char b[64];
     snprintf(b, sizeof b, "%s %u", tr("points:", "очки:"), (unsigned)g.talentPoints());
     list_.textRight(kTouchW - 6, kTop + 25, b, g.talentPoints() ? kGreen : kGrey);   // (7.03: beside the trees, not under the tabs)
+    if (g.talentGroupCount() > 1) {
+        const uint8_t next = (uint8_t)(1 - g.activeTalentGroup());
+        btn(4, kTop + 22, 108, 18, next ? tr("Switch: Secondary", "Вторая специализация")
+                                         : tr("Switch: Primary", "Первая специализация"),
+            Act::TalentSpec, next, Style::Toggle, Font::Small);
+    }
     std::vector<const w3n::TalentTree*> trees = g.talents.treesFor(g.classId());
     if (trees.empty()) {
         window(10, kTop + 30, kTouchW - 20, 70);
@@ -976,13 +1019,13 @@ void GameUi::drawTalents(w3n::GameSession& g, const Input& in) {
         uint32_t spent = 0;
         for (const w3n::Talent* t : g.talents.talentsOf(trees[i]->id)) spent += (uint32_t)g.talentRank(*t);
         std::string label = trees[i]->name + " " + std::to_string(spent);
-        btn(2 + (int)i * 64, kTop + 22, 62, 18, label, Act::TalentTree, (int)i, talentTree_ == (int)i ? Style::ToggleOn : Style::Toggle, Font::Small);
+        btn(2 + (int)i * 64, kTop + (g.talentGroupCount() > 1 ? 42 : 22), 62, 18, label, Act::TalentTree, (int)i, talentTree_ == (int)i ? Style::ToggleOn : Style::Toggle, Font::Small);
     }
     std::vector<const w3n::Talent*> ts = g.talents.talentsOf(trees[talentTree_]->id);
     uint32_t spent = 0;
     for (const w3n::Talent* t : ts) spent += (uint32_t)g.talentRank(*t);
     // tiers 0-3 or 4-6 (page_), 4 columns of 30 px
-    const int tiersPer = 4, cell = 28, step = 31, gx = 4, gy = kTop + 44;
+    const int tiersPer = 4, cell = 28, step = 31, gx = 4, gy = kTop + (g.talentGroupCount() > 1 ? 64 : 44);
     int maxRow = 0;
     for (const w3n::Talent* t : ts) maxRow = std::max<int>(maxRow, (int)t->row);
     const int pages = maxRow / tiersPer + 1;
@@ -1955,16 +1998,16 @@ void GameUi::drawSettings(const Input& in) {
 // ------------------------------------------------------------------ START menu, the target's menu, buffs
 void GameUi::drawMenu(w3n::GameSession& g) {
     window(4, kTop + 2, kTouchW - 8, kContentH - 4, true);
-    const char* items[12] = {tr("Chat", "Чат"), tr("Bags", "Сумки"), tr("Equipment", "Экипировка"), tr("Spells", "Книга"),
+    const char* items[14] = {tr("Chat", "Чат"), tr("Bags", "Сумки"), tr("Equipment", "Экипировка"), tr("Spells", "Книга"),
                              tr("Quests", "Задания"), tr("Buffs", "Эффекты"), tr("Settings", "Настройки"), tr("Free camera", "Своб. камера"),
-                             tr("Debug page", "Отладка"), tr("Quit", "Выход"), tr("Pet", "Питомец"), tr("Characters", "Персонажи")};
-    // the action of each button: 10 is the pet (menu action 12), 11 the character list (menu action 13)
-    static const int kAction[12] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13};
-    static const int kOrder[11] = {0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 9};   // the free camera is gone (stage 5.31); Quit last
+                             tr("Debug page", "Отладка"), tr("Quit", "Выход"), tr("Pet", "Питомец"), tr("Characters", "Персонажи"),
+                             tr("Hearthstone", "Камень возвращения"), tr("Unstuck", "Персонаж застрял")};
+    static const int kAction[14] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15};
+    static const int kOrder[13] = {0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 12, 13, 9};
     int k = 0;
     for (int i : kOrder) {
         if (i == 10 && !g.petGuid()) continue;   // UI stage 13: only with a pet
-        btn(14 + (k % 2) * 148, kTop + 8 + (k / 2) * 27, 142, 24, items[i], Act::MenuItem, kAction[i], i == 9 ? Style::Danger : Style::Normal);
+        btn(14 + (k % 2) * 148, kTop + 8 + (k / 2) * 24, 142, 22, items[i], Act::MenuItem, kAction[i], i == 9 ? Style::Danger : Style::Normal);
         ++k;
     }
     btn(kTouchW - 80, kTabY - 28, 70, 22, tr("Close", "Закрыть"), Act::ClosePanel, 0, Style::Normal, Font::Small);
