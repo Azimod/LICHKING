@@ -63,6 +63,8 @@ void GameUi::reset() {
     phrases_ = false;
     mapMode_ = 0; mapZoom_ = 1; mapPanned_ = false; mapPickMap_ = mapPickArea_ = 0; mapUnits_ = false; mapQuests_ = true;
     talentTree_ = 0; talentSel_ = -1; socialSel_ = -1;
+    achievementFilter_ = achievementFilterIndex_ = selectedPveId_ = pveSubmenu_ = 0;
+    lfgRoles_ = 8;
     press_ = Press();
     drag_ = Drag();
     bankSel_ = -1; bankMode_ = 0; taxiSel_ = -1; mailSel_ = -1; mailView_ = 0;
@@ -83,6 +85,8 @@ GameUi::Panel GameUi::panel(const w3n::GameSession& g) const {
     if (!g.groupInviteFrom.empty() || !g.guildInviteFrom.empty() || g.duel.challenged || g.duel.asked) return Panel::Invite;
     if (!g.lootRolls.empty()) return Panel::Roll;   // 6.88: a group loot roll waits for our choice (touch only: a key could roll by mistake)
     if (g.trade.phase != w3n::TradeState::Phase::None) return Panel::Trade;
+    if (g.lfg.proposal) return Panel::LfgProposal;
+    if (g.battleground.ready && !g.battleground.hidden) return Panel::BattlegroundReady;
     if (g.lootWindow.open) return Panel::Loot;
     if (open_ == Panel::ItemInfo || open_ == Panel::SpellInfo) return open_;   // a tooltip over any window
     if (g.questDialog.open()) return Panel::Quest;
@@ -99,7 +103,8 @@ GameUi::Panel GameUi::panel(const w3n::GameSession& g) const {
 }
 
 std::vector<GameUi::Tab> GameUi::tabOrder() const {
-    return {Tab::Combat, Tab::Map, Tab::Bags, Tab::Spells, Tab::Quests, Tab::Chat, Tab::Social, Tab::Settings};
+    return {Tab::Combat, Tab::Map, Tab::Bags, Tab::Spells, Tab::Quests, Tab::Chat, Tab::Social, Tab::Settings,
+            Tab::Achievements, Tab::Mounts, Tab::PvePvp};
 }
 
 void GameUi::setTab(Tab t) {
@@ -977,6 +982,44 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
     dirty_ = true;
     switch (act) {
         case Act::Tab: setTab((Tab)arg); break;
+        case Act::AchievementFilter: {
+            std::vector<uint32_t> categories;
+            for (const w3n::Achievement& a : g.achievements.all())
+                if (a.categoryId && std::find(categories.begin(), categories.end(), a.categoryId) == categories.end())
+                    categories.push_back(a.categoryId);
+            achievementFilter_ = arg;
+            achievementFilterIndex_ = 0;
+            for (size_t i = 0; i < categories.size(); ++i)
+                if (categories[i] == (uint32_t)arg) { achievementFilterIndex_ = (int)i + 1; break; }
+            page_ = 0;
+            break;
+        }
+        case Act::AchievementFilterNext: {
+            std::vector<uint32_t> categories;
+            for (const w3n::Achievement& a : g.achievements.all())
+                if (a.categoryId && std::find(categories.begin(), categories.end(), a.categoryId) == categories.end())
+                    categories.push_back(a.categoryId);
+            const int count = (int)categories.size() + 1;
+            achievementFilterIndex_ = (achievementFilterIndex_ + arg + count) % count;
+            achievementFilter_ = achievementFilterIndex_ ? (int)categories[achievementFilterIndex_ - 1] : 0;
+            page_ = 0;
+            break;
+        }
+        case Act::MountSummon: g.castSpell((uint32_t)arg, now); break;
+        case Act::PveSubmenu: pveSubmenu_ = arg; selectedPveId_ = 0; page_ = 0; break;
+        case Act::PvePick: selectedPveId_ = arg; break;
+        case Act::PveRole:
+            if (lfgRoles_ & (uint32_t)arg) {
+                if (lfgRoles_ != (uint32_t)arg) lfgRoles_ &= ~(uint32_t)arg;
+            } else lfgRoles_ |= (uint32_t)arg;
+            break;
+        case Act::PveQueue: g.lfgJoin((uint32_t)selectedPveId_, lfgRoles_, now); break;
+        case Act::PveLeave: g.lfgLeave(now); break;
+        case Act::BgQueue: g.joinBattleground((uint32_t)selectedPveId_, now); break;
+        case Act::LfgAccept: g.lfgProposalResult(true, now); break;
+        case Act::LfgReject: g.lfgProposalResult(false, now); break;
+        case Act::BattlegroundEnter: g.battlefieldPort(true, now); break;
+        case Act::BattlegroundHide: g.battleground.hidden = true; break;
         case Act::Pin: pinned_ = !pinned_; hint(pinned_ ? tr("Tab pinned: no automatic switching", "Вкладка закреплена: без автопереключения")
                                                      : tr("Tabs switch with combat again", "Вкладки снова переключаются по бою"), now); break;
         case Act::SubView:

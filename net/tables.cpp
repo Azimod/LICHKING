@@ -241,6 +241,63 @@ bool TaxiTable::load(const char* path) {
     return !nodes_.empty();
 }
 
+bool AchievementTable::load(const char* path) {
+    FILE* f = fopen(path, "r");
+    if (!f) return false;
+    all_.clear();
+    char line[2048];
+    while (fgets(line, sizeof line, f)) {
+        std::vector<std::string> c = fields(line);
+        if (c[0] != "A" || c.size() < 8) continue;
+        Achievement a;
+        a.id = num(c[1]); a.categoryId = num(c[2]); a.parentCategoryId = num(c[3]);
+        a.name = c[4]; a.description = c[5]; a.points = num(c[6]); a.iconId = num(c[7]);
+        if (a.id) all_.push_back(a);
+    }
+    fclose(f);
+    return !all_.empty();
+}
+
+uint32_t AchievementTable::points(const std::unordered_set<uint32_t>& completed) const {
+    uint32_t total = 0;
+    for (const Achievement& a : all_)
+        if (completed.count(a.id)) total += a.points;
+    return total;
+}
+
+bool LfgDungeonTable::load(const char* path) {
+    FILE* f = fopen(path, "r");
+    if (!f) return false;
+    all_.clear();
+    char line[512];
+    while (fgets(line, sizeof line, f)) {
+        std::vector<std::string> c = fields(line);
+        if (c[0] != "D" || c.size() < 7) continue;
+        LfgDungeon d;
+        d.id = num(c[1]); d.name = c[2]; d.minLevel = num(c[3]); d.maxLevel = num(c[4]);
+        d.typeId = num(c[5]); d.mapId = num(c[6]);
+        if (d.id && !d.name.empty()) all_.push_back(d);
+    }
+    fclose(f);
+    return !all_.empty();
+}
+
+bool BattlegroundTable::load(const char* path) {
+    FILE* f = fopen(path, "r");
+    if (!f) return false;
+    all_.clear();
+    char line[512];
+    while (fgets(line, sizeof line, f)) {
+        std::vector<std::string> c = fields(line);
+        if (c[0] != "B" || c.size() < 6) continue;
+        Battleground b;
+        b.id = num(c[1]); b.name = c[2]; b.minLevel = num(c[3]); b.maxLevel = num(c[4]); b.mapId = num(c[5]);
+        if (b.id && !b.name.empty()) all_.push_back(b);
+    }
+    fclose(f);
+    return !all_.empty();
+}
+
 const TaxiNode* TaxiTable::node(uint32_t id) const {
     auto it = nodes_.find(id);
     return it == nodes_.end() ? nullptr : &it->second;

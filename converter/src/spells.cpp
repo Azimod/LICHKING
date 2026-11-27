@@ -429,6 +429,21 @@ bool exportSpellNames(const DataDir& data, const std::string& path, bool verbose
         }
         std::printf("  spell ranges: %zu\n", ranges);
     }
+    // The effect aura id 78 is SPELL_AURA_MOUNTED in this build. The 3DS
+    // filters these IDs against SMSG_INITIAL_SPELLS, so only learned mounts are shown.
+    size_t mounts = 0;
+    constexpr uint32_t auraCol = dbc335a::spell::EffectApplyAuraName;
+    for (uint32_t r = 0; r < spell.records; ++r) {
+        const uint32_t id = spell.u32(r, 0);
+        bool mounted = false;
+        for (uint32_t k = 0; k < 3; ++k)
+            mounted = mounted || spell.u32(r, auraCol + k) == 78;
+        if (id && mounted) {
+            out += "@mount\t" + std::to_string(id) + "\n";
+            ++mounts;
+        }
+    }
+    std::printf("  mount spells: %zu\n", mounts);
     FILE* f = std::fopen(path.c_str(), "wb");
     if (!f) {
         std::fprintf(stderr, "spells: cannot write %s\n", path.c_str());

@@ -150,6 +150,11 @@ bool SpellNames::load(const char* path) {
             if (sscanf(line + 9, "%u", &id) == 1 && id) addPassive(id);
             continue;
         }
+        if (!strncmp(line, "@mount\t", 7)) {   // aura 78 (MOUNTED) in WotLK Spell.dbc
+            unsigned id = 0;
+            if (sscanf(line + 7, "%u", &id) == 1 && id) addMount(id);
+            continue;
+        }
         if (!strncmp(line, "@combat\t", 8)) {   // 6.87: "@combat id kind"
             unsigned id = 0, k = 0;
             if (sscanf(line + 8, "%u %u", &id, &k) == 2 && id && k && k < 8) addCombat(id, (uint8_t)k);

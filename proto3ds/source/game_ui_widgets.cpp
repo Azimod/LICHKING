@@ -225,35 +225,37 @@ void GameUi::header(w3n::GameSession& g, const std::string& title) {
 
 std::vector<GameUi::Tab> tabOrderStatic() {
     return {GameUi::Tab::Combat, GameUi::Tab::Map, GameUi::Tab::Bags, GameUi::Tab::Spells, GameUi::Tab::Quests,
-            GameUi::Tab::Chat, GameUi::Tab::Social, GameUi::Tab::Settings};
+            GameUi::Tab::Chat, GameUi::Tab::Social, GameUi::Tab::Settings, GameUi::Tab::Achievements,
+            GameUi::Tab::Mounts, GameUi::Tab::PvePvp};
 }
 
 void GameUi::tabBar() {
-    static const char* kIcon[8] = {"tab_combat", "tab_map", "tab_bags", "tab_spells", "tab_quests", "tab_chat", "tab_social", "tab_settings"};
-    const char* labels[8] = {tr("Fight", "Бой"), tr("Map", "Карта"), tr("Bags", "Сумки"), tr("Spells", "Книга"),
-                             tr("Quests", "Квесты"), tr("Chat", "Чат"), tr("Social", "Люди"), tr("Setup", "Опции")};
+    static const char* kIcon[11] = {"tab_combat", "tab_map", "tab_bags", "tab_spells", "tab_quests", "tab_chat",
+                                    "tab_social", "tab_settings", "tab_achievements", "tab_mounts", "tab_pve"};
+    const char* labels[11] = {tr("Fight", "B"), tr("Map", "M"), tr("Bags", "Bol"), tr("Spell", "Hab"),
+                              tr("Quest", "Mis"), tr("Chat", "Chat"), tr("Social", "Soc"), tr("Setup", "Opc"),
+                              tr("Log", "Log"), tr("Mount", "Mont"), tr("PvE/PvP", "PvE/PvP")};
     std::vector<Tab> order = tabOrderStatic();
     const Tab cur = tab_ == Tab::Gear ? Tab::Bags : tab_;
+    const int cellW = kTouchW / (int)order.size();
     list_.rect(0, kTabY, kTouchW, kTabH, kBg);
-    for (int i = 0; i < 8; ++i) {
-        const int x = i * 40, y = kTabY;
+    for (int i = 0; i < (int)order.size(); ++i) {
+        const int x = i * cellW, y = kTabY;
+        const int w = i + 1 == (int)order.size() ? kTouchW - x : cellW;
         const bool on = order[i] == cur;
-        list_.rect(x + 1, y + 2, 38, kTabH - 3, on ? kRowSel : kPanel);
-        list_.rect(x + 1, y, 38, on ? 2 : 1, on ? kGold : kFrameDim);
+        list_.rect(x + 1, y + 2, w - 2, kTabH - 3, on ? kRowSel : kPanel);
+        list_.rect(x + 1, y, w - 2, on ? 2 : 1, on ? kGold : kFrameDim);
         ui::Image icon = assets().namedIcon(kIcon[i]);
         if (icon.ok()) {
-            list_.image(x + 6, y + 4, 28, 28, icon, on ? 0xFFFFFFFFu : hudRgba(170, 170, 170));
-            list_.outline(x + 5, y + 3, 30, 30, on ? kGold : kFrameDim);
+            list_.image(x + (w - 20) / 2, y + 2, 20, 20, icon, on ? 0xFFFFFFFFu : hudRgba(170, 170, 170));
         } else {   // stub skin: the first letter, large
-            list_.rect(x + 6, y + 4, 28, 28, on ? hudRgba(70, 52, 20) : kBgLight);
-            list_.outline(x + 5, y + 3, 30, 30, on ? kGold : kFrameDim);
+            std::string l = labels[i];
             size_t j = 0;
-            std::string l(labels[i]);
             ui::nextCodepoint(l, j);
-            list_.textCentered(x + 20, y + 9, l.substr(0, j), on ? kGold : kGrey, true, Font::Large);
+            list_.textCentered(x + w / 2, y + 4, l.substr(0, j), on ? kGold : kGrey, true, Font::Normal);
         }
-        list_.textCentered(x + 20, y + 33, labels[i], on ? kGold : kGrey, true, Font::Small);
-        region(x, y, 40, kTabH, Act::Tab, (int)order[i]);
+        list_.textCentered(x + w / 2, y + 25, labels[i], on ? kGold : kGrey, true, Font::Small);
+        region(x, y, w, kTabH, Act::Tab, (int)order[i]);
     }
 }
 
@@ -355,6 +357,8 @@ std::string GameUi::panelTitle(w3n::GameSession& g, Panel p) const {
         case Panel::Keyboard: return kb_.hint;
         case Panel::Pet: return g.petName().empty() ? tr("Pet", "Питомец") : g.petName();
         case Panel::Stable: return npcName(g.stable.npc, tr("Stable master", "Хозяин стойл"));
+        case Panel::LfgProposal: return tr("Dungeon ready", "Mazmorra lista");
+        case Panel::BattlegroundReady: return tr("Battleground ready", "Batalla lista");
         default: break;
     }
     switch (tab_) {
@@ -366,6 +370,9 @@ std::string GameUi::panelTitle(w3n::GameSession& g, Panel p) const {
         case Tab::Chat: return tr("Chat", "Чат");
         case Tab::Social: return tr("Social", "Общение");
         case Tab::Settings: return tr("Settings", "Настройки");
+        case Tab::Achievements: return tr("Achievements", "Logros");
+        case Tab::Mounts: return tr("Mounts", "Monturas");
+        case Tab::PvePvp: return tr("PvE / PvP", "PvE / PvP");
     }
     return "";
 }
@@ -429,6 +436,8 @@ void GameUi::drawPanel(w3n::GameSession& g, const Input& in) {
         case Panel::Keyboard: drawKeyboard(g, in); break;
         case Panel::Pet: drawPet(g, in); break;
         case Panel::Stable: drawStable(g, in); break;
+        case Panel::LfgProposal: drawLfgProposal(g); break;
+        case Panel::BattlegroundReady: drawBattlegroundReady(g); break;
         default:
             switch (tab_) {
                 case Tab::Combat: drawCombat(g, in); break;
@@ -439,6 +448,9 @@ void GameUi::drawPanel(w3n::GameSession& g, const Input& in) {
                 case Tab::Quests: drawQuestLog(g, in); break;
                 case Tab::Social: drawSocial(g, in); break;
                 case Tab::Settings: drawSettings(in); break;
+                case Tab::Achievements: drawAchievements(g); break;
+                case Tab::Mounts: drawMounts(g); break;
+                case Tab::PvePvp: drawPvePvp(g); break;
             }
             break;
     }

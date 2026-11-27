@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace w3n {
@@ -114,6 +115,46 @@ private:
     struct Path { uint32_t from, to, cost; };
     std::unordered_map<uint32_t, TaxiNode> nodes_;
     std::vector<Path> paths_;
+};
+
+struct Achievement {
+    uint32_t id = 0, categoryId = 0, parentCategoryId = 0, points = 0, iconId = 0;
+    std::string name, description;
+};
+class AchievementTable {
+public:
+    bool load(const char* path);
+    bool loaded() const { return !all_.empty(); }
+    const std::vector<Achievement>& all() const { return all_; }
+    uint32_t points(const std::unordered_set<uint32_t>& completed) const;
+private:
+    std::vector<Achievement> all_;
+};
+
+struct LfgDungeon {
+    uint32_t id = 0, minLevel = 0, maxLevel = 0, typeId = 0, mapId = 0;
+    std::string name;
+};
+class LfgDungeonTable {
+public:
+    bool load(const char* path);
+    bool loaded() const { return !all_.empty(); }
+    const std::vector<LfgDungeon>& all() const { return all_; }
+private:
+    std::vector<LfgDungeon> all_;
+};
+
+struct Battleground {
+    uint32_t id = 0, minLevel = 0, maxLevel = 0, mapId = 0;
+    std::string name;
+};
+class BattlegroundTable {
+public:
+    bool load(const char* path);
+    bool loaded() const { return !all_.empty(); }
+    const std::vector<Battleground>& all() const { return all_; }
+private:
+    std::vector<Battleground> all_;
 };
 
 template <class Usable>

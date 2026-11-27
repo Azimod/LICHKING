@@ -142,8 +142,11 @@ public:
     bool hidden(uint32_t id) const { return hidden_.count(id) != 0; }
     void addHidden(uint32_t id) { hidden_.insert(id); }
     size_t passiveCount() const { return passive_.size(); }
+    bool mount(uint32_t id) const { return mounts_.count(id) != 0; }
+    void addMount(uint32_t id) { if (id) mounts_.insert(id); }
     SpellNames();
 private:
+    std::unordered_set<uint32_t> mounts_;
     std::unordered_set<uint32_t> passive_;
     std::unordered_set<uint32_t> hidden_;
     std::unordered_map<uint32_t, Range> range_;
@@ -862,7 +865,24 @@ public:
 
     // ---- spells and the action bar (stage 5.8)
     SpellNames spellNames;
+    AchievementTable achievements;
+    LfgDungeonTable lfgDungeons;
+    BattlegroundTable battlegrounds;
     std::vector<uint32_t> spells;                     // spell book, server order (passives included)
+    std::unordered_set<uint32_t> completedAchievements;
+    std::unordered_map<uint32_t, uint32_t> achievementCriteria;
+    struct LfgState { bool queued = false, proposal = false; uint32_t dungeonId = 0, proposalId = 0; } lfg;
+    struct BattlegroundState {
+        bool queued = false, ready = false, hidden = false;
+        uint8_t slot = 0;
+        uint32_t mapId = 0, instanceId = 0;
+        uint64_t queueId = 0;
+    } battleground;
+    void lfgJoin(uint32_t dungeonId, uint32_t roles, uint32_t nowMs);
+    void lfgLeave(uint32_t nowMs);
+    void lfgProposalResult(bool accept, uint32_t nowMs);
+    void joinBattleground(uint32_t battlegroundId, uint32_t nowMs);
+    void battlefieldPort(bool enter, uint32_t nowMs);
     std::array<ActionButton, 120> actionBar{};        // SMSG_ACTION_BUTTONS (bar 1 = slots 0..11)
     bool actionBarSeen = false;
     CastState cast;                                   // our own cast in progress

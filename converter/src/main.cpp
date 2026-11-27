@@ -84,7 +84,7 @@ static void usage() {
         "  --water-frames N      animation frames of each liquid, 1..30 (default 30; fewer = less memory)\n"
         "  --water-tint F        0..1 how much the Light.dbc water colour tints the texture (default: by the texture)\n"
         "  --no-wmo-water        leave out the liquids of buildings (canals, fountains, dungeon pools)\n"
-        "  --texts-only          only write spells.txt and factions.txt next to -o (seconds, no tiles)\n"
+        "  --texts-only          only write client text tables next to -o (seconds, no tiles)\n"
         "  --list-locales        print the game languages this client really has (for the GUI), one code per line\n"
         "  --all                 EVERYTHING in one run into the folder of -o: ui.w3dp + texts, sound/, every map of Map.dbc\n"
         "                        (map<ID>.w3dp with the tiles only) and ONE shared asset pool common.w3dp (+ common1.w3dp ...)\n"
@@ -353,6 +353,9 @@ int main(int argc, char** argv) {
         exportSkills(data, textDir() + "skills.txt", o.verbose);
         exportRecipes(data, textDir() + "recipes.txt", o.verbose);
         exportTaxi(data, textDir() + "taxi.txt", o.verbose);
+        exportAchievements(data, textDir() + "achievements.txt", o.verbose);
+        exportLfgDungeons(data, textDir() + "lfg_dungeons.txt", o.verbose);
+        exportBattlegrounds(data, textDir() + "battlegrounds.txt", o.verbose);
         exportLocks(data, textDir() + "locks.txt", o.verbose);
         exportAreaTriggers(data, textDir() + "areatriggers.txt", o.verbose);
         exportEmotes(data, textDir() + "emotes.txt", o.verbose);
@@ -373,6 +376,9 @@ int main(int argc, char** argv) {
         exportSkills(data, textDir() + "skills.txt", o.verbose);
         exportRecipes(data, textDir() + "recipes.txt", o.verbose);
         exportTaxi(data, textDir() + "taxi.txt", o.verbose);
+        exportAchievements(data, textDir() + "achievements.txt", o.verbose);
+        exportLfgDungeons(data, textDir() + "lfg_dungeons.txt", o.verbose);
+        exportBattlegrounds(data, textDir() + "battlegrounds.txt", o.verbose);
         exportLocks(data, textDir() + "locks.txt", o.verbose);
         exportAreaTriggers(data, textDir() + "areatriggers.txt", o.verbose);
         exportEmotes(data, textDir() + "emotes.txt", o.verbose);

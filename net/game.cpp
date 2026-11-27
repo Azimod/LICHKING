@@ -13,6 +13,10 @@ enum : uint16_t {
     SMSG_TIME_SYNC_REQ = 0x390, CMSG_TIME_SYNC_RESP = 0x391,
     SMSG_TUTORIAL_FLAGS = 0x0FD, CMSG_READY_FOR_ACCOUNT_DATA_TIMES = 0x4FF,
     SMSG_CONVERT_RUNE = 0x486, SMSG_RESYNC_RUNES = 0x487, SMSG_ADD_RUNE_POWER = 0x488,
+    SMSG_ALL_ACHIEVEMENT_DATA = 0x47D, SMSG_ACHIEVEMENT_EARNED = 0x468,
+    SMSG_LFG_PROPOSAL_UPDATE = 0x361, CMSG_LFG_PROPOSAL_RESULT = 0x362,
+    CMSG_LFG_JOIN = 0x35C, CMSG_LFG_LEAVE = 0x35D, SMSG_LFG_UPDATE_PLAYER = 0x367,
+    SMSG_BATTLEFIELD_STATUS = 0x2D4, CMSG_BATTLEFIELD_PORT = 0x2D5, CMSG_BATTLEMASTER_JOIN = 0x2EE,
     SMSG_FORCE_RUN_SPEED_CHANGE = 0x0E2, CMSG_FORCE_RUN_SPEED_CHANGE_ACK = 0x0E3,
     SMSG_FORCE_RUN_BACK_SPEED_CHANGE = 0x0E4, CMSG_FORCE_RUN_BACK_SPEED_CHANGE_ACK = 0x0E5,
     SMSG_FORCE_SWIM_SPEED_CHANGE = 0x0E6, CMSG_FORCE_SWIM_SPEED_CHANGE_ACK = 0x0E7,
@@ -33,6 +37,64 @@ enum : uint16_t {
 };
 
 }  // namespace
+
+void GameSession::lfgJoin(uint32_t dungeonId, uint32_t roles, uint32_t nowMs) {
+    const LfgDungeon* dungeon = nullptr;
+    for (const LfgDungeon& d : lfgDungeons.all())
+        if (d.id == dungeonId) { dungeon = &d; break; }
+    if (!dungeon || !roles) return;
+    Writer w;
+    w.u32(roles);
+    w.u8(0);                       // NoPartialClear
+    w.u8(0);                       // Achievements
+    w.u8(1);
+    w.u32(dungeon->id | (dungeon->typeId << 24));
+    w.u8(3); w.u8(0); w.u8(0); w.u8(0); // role needs
+    w.cstr("");
+    send(CMSG_LFG_JOIN, w.b, nowMs);
+    lfg.queued = true;
+    lfg.dungeonId = dungeonId;
+}
+
+void GameSession::lfgLeave(uint32_t nowMs) {
+    send(CMSG_LFG_LEAVE, {}, nowMs);
+    lfg = LfgState();
+}
+
+void GameSession::lfgProposalResult(bool accept, uint32_t nowMs) {
+    if (!lfg.proposal) return;
+    Writer w;
+    w.u32(lfg.proposalId);
+    w.u8(accept ? 1 : 0);
+    send(CMSG_LFG_PROPOSAL_RESULT, w.b, nowMs);
+    lfg.proposal = false;
+    if (!accept) lfg.queued = false;
+}
+
+void GameSession::joinBattleground(uint32_t battlegroundId, uint32_t nowMs) {
+    bool found = false;
+    for (const Battleground& bg : battlegrounds.all())
+        if (bg.id == battlegroundId) { found = true; break; }
+    if (!found) return;
+    Writer w;
+    w.u64(0);                       // no battlemaster when joining from the client list
+    w.u32(battlegroundId);
+    w.u32(0);                       // any instance
+    w.u8(0);                        // solo queue
+    send(CMSG_BATTLEMASTER_JOIN, w.b, nowMs);
+    battleground.queued = true;
+}
+
+void GameSession::battlefieldPort(bool enter, uint32_t nowMs) {
+    if (!battleground.ready) return;
+    Writer w;
+    w.u64(battleground.queueId);
+    w.u8(enter ? 1 : 0);
+    send(CMSG_BATTLEFIELD_PORT, w.b, nowMs);
+    battleground.ready = false;
+    battleground.hidden = false;
+    battleground.queued = enter;
+}
 
 void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
     wc_ = &wc;
@@ -84,6 +146,10 @@ void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
     itemWanted_.clear();
     itemEnchantTimers_.clear();   // 7.16: enchant countdowns belong to the old session
     spells.clear();
+    completedAchievements.clear();
+    achievementCriteria.clear();
+    lfg = LfgState();
+    battleground = BattlegroundState();
     talentInfoSeen_ = false;
     talentPointsFromInfo_ = 0;
     talentRanks_.clear();
@@ -326,6 +392,119 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
     }
     Reader r(data);
     switch (op) {
+        case SMSG_ALL_ACHIEVEMENT_DATA: {
+            std::unordered_set<uint32_t> earned;
+            std::unordered_map<uint32_t, uint32_t> criteria;
+            while (r.left() >= 4) {
+                const uint32_t id = r.u32();
+                if (id == 0xFFFFFFFFu) break;
+                r.u32();                  // date
+                if (r.bad || !id) return true;
+                earned.insert(id);
+            }
+            while (r.left() >= 4) {
+                const uint32_t id = r.u32();
+                if (id == 0xFFFFFFFFu) break;
+                const uint64_t quantity = r.packedGuid();
+                r.packedGuid();            // player GUID
+                r.u32();                   // flags
+                r.u32();                   // date
+                r.u32();                   // time from start
+                r.u32();                   // time from creation
+                if (r.bad || !id) return true;
+                criteria[id] = (uint32_t)quantity;
+            }
+            if (!r.bad) {
+                completedAchievements = std::move(earned);
+                achievementCriteria = std::move(criteria);
+            }
+            return true;
+        }
+        case SMSG_ACHIEVEMENT_EARNED: {
+            const uint64_t earner = r.packedGuid();
+            const uint32_t id = r.u32();
+            r.u32();                       // timestamp
+            r.u32();                       // initial achievement count
+            if (!r.bad && id && earner == self_) completedAchievements.insert(id);
+            return true;
+        }
+        case SMSG_LFG_UPDATE_PLAYER: {
+            const uint8_t update = r.u8();
+            const bool joined = r.u8() != 0;
+            if (r.bad) return true;
+            if (!joined) {
+                lfg.queued = lfg.proposal = false;
+                lfg.dungeonId = lfg.proposalId = 0;
+            } else {
+                const bool queued = r.u8() != 0;
+                r.u8(); r.u8();             // no-partial-clear, achievements
+                const uint8_t count = r.u8();
+                if (r.bad || count > 50 || (size_t)count * 4 > r.left()) return true;
+                uint32_t selected = 0;
+                for (uint8_t i = 0; i < count; ++i) {
+                    uint32_t entry = r.u32() & 0x00FFFFFFu;
+                    if (!selected) selected = entry;
+                }
+                r.cstr();
+                if (r.bad) return true;
+                lfg.queued = queued;
+                if (selected) lfg.dungeonId = selected;
+                if (update == 0 && !queued) lfg = LfgState();
+            }
+            return true;
+        }
+        case SMSG_LFG_PROPOSAL_UPDATE: {
+            const uint32_t dungeonEntry = r.u32();
+            r.u8();                         // proposal state
+            const uint32_t proposalId = r.u32();
+            r.u32();                        // completed encounter mask
+            const bool silent = r.u8() != 0;
+            const uint8_t count = r.u8();
+            if (r.bad || count > 5 || (size_t)count * 9 > r.left()) return true;
+            for (uint8_t i = 0; i < count; ++i) {
+                r.u32(); r.u8(); r.u8(); r.u8(); r.u8(); r.u8();
+            }
+            if (r.bad) return true;
+            lfg.proposal = !silent;
+            lfg.queued = true;
+            lfg.proposalId = proposalId;
+            lfg.dungeonId = dungeonEntry & 0x00FFFFFFu;
+            return true;
+        }
+        case SMSG_BATTLEFIELD_STATUS: {
+            const uint32_t slot = r.u32();
+            const uint64_t queueId = r.u64();
+            if (r.bad) return true;
+            if (!queueId) {
+                battleground = BattlegroundState();
+                return true;
+            }
+            r.u8(); r.u8();                 // level bracket
+            const uint32_t instance = r.u32();
+            r.u8();                         // registered match
+            const uint32_t status = r.u32();
+            if (r.bad) return true;
+            battleground.slot = (uint8_t)slot;
+            battleground.queueId = queueId;
+            battleground.instanceId = instance;
+            battleground.queued = status == 1 || status == 2;
+            battleground.ready = status == 2;
+            battleground.hidden = false;
+            if (status == 2) {
+                battleground.mapId = r.u32();
+                r.u64();                    // random queue ID
+                r.u32();                    // invite timeout
+            } else if (status == 3) {
+                battleground.mapId = r.u32();
+                r.u64();                    // random queue ID
+                r.u32();                    // shutdown timer
+                r.u32();                    // start timer
+                r.u8();                     // arena faction
+            } else if (status == 1) {
+                r.u32(); r.u32();           // average and actual wait
+            }
+            return true;
+        }
         case SMSG_CONVERT_RUNE: {
             const uint8_t slot = r.u8(), type = r.u8();
             if (!r.bad && slot < runes.size() && type <= 3) {

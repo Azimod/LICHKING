@@ -226,6 +226,83 @@ bool exportTaxi(const DataDir& data, const std::string& path, bool verbose) {
     return true;
 }
 
+// achievement categories are in Achievement_Category.dbc (ID, parent, localized name); achievement rows
+// reference those IDs directly. WotLK Achievement.dbc stores category/points/icon in columns 38/39/42.
+bool exportAchievements(const DataDir& data, const std::string& path, bool verbose) {
+    DbcTable achievements, categories;
+    if (!achievements.load(data, "Achievement.dbc") || achievements.fields <= 42 ||
+        !categories.load(data, "Achievement_Category.dbc") || categories.fields < 19) {
+        std::fprintf(stderr, "achievements: Achievement.dbc / Achievement_Category.dbc not found (no achievements.txt)\n");
+        return false;
+    }
+    std::unordered_map<uint32_t, uint32_t> parents;
+    for (uint32_t r = 0; r < categories.records; ++r)
+        if (uint32_t id = categories.u32(r, 0)) parents[id] = categories.u32(r, 1);
+    std::string out = "# wow3ds achievements: id categoryId parentCategoryId name description points iconId\n";
+    size_t n = 0;
+    for (uint32_t r = 0; r < achievements.records; ++r) {
+        const uint32_t id = achievements.u32(r, 0), category = achievements.u32(r, 38);
+        if (!id) continue;
+        out += "A\t" + std::to_string(id) + "\t" + std::to_string(category) + "\t" +
+               std::to_string(parents[category]) + "\t" + firstLocale(achievements, r, 4, 20) + "\t" +
+               firstLocale(achievements, r, 21, 37) + "\t" + std::to_string(achievements.u32(r, 39)) + "\t" +
+               std::to_string(achievements.u32(r, 42)) + "\n";
+        ++n;
+    }
+    if (!writeText(path, out)) return false;
+    std::printf("  achievements: %zu written to %s\n", n, path.c_str());
+    (void)verbose;
+    return true;
+}
+
+bool exportLfgDungeons(const DataDir& data, const std::string& path, bool verbose) {
+    DbcTable t;
+    if (!t.load(data, "LFGDungeons.dbc") || t.fields <= 26) {
+        std::fprintf(stderr, "LFG: LFGDungeons.dbc not found (no lfg_dungeons.txt)\n");
+        return false;
+    }
+    std::string out = "# wow3ds LFG dungeons: id name minLevel maxLevel typeId mapId\n";
+    size_t n = 0;
+    for (uint32_t r = 0; r < t.records; ++r) {
+        const uint32_t id = t.u32(r, 0);
+        const std::string name = firstLocale(t, r, 1, 17);
+        if (!id || name.empty()) continue;
+        out += "D\t" + std::to_string(id) + "\t" + name + "\t" + std::to_string(t.u32(r, 18)) + "\t" +
+               std::to_string(t.u32(r, 19)) + "\t" + std::to_string(t.u32(r, 26)) + "\t" +
+               std::to_string(t.u32(r, 23)) + "\n";
+        ++n;
+    }
+    if (!writeText(path, out)) return false;
+    std::printf("  LFG dungeons: %zu written to %s\n", n, path.c_str());
+    (void)verbose;
+    return true;
+}
+
+bool exportBattlegrounds(const DataDir& data, const std::string& path, bool verbose) {
+    DbcTable t;
+    if (!t.load(data, "BattlemasterList.dbc") || t.fields <= 31) {
+        std::fprintf(stderr, "battlegrounds: BattlemasterList.dbc not found (no battlegrounds.txt)\n");
+        return false;
+    }
+    std::string out = "# wow3ds battlegrounds: id name minLevel maxLevel mapId\n";
+    size_t n = 0;
+    for (uint32_t r = 0; r < t.records; ++r) {
+        const uint32_t id = t.u32(r, 0);
+        const std::string name = firstLocale(t, r, 11, 27);
+        if (!id || name.empty()) continue;
+        uint32_t map = 0;
+        for (uint32_t c = 1; c <= 8; ++c)
+            if (t.u32(r, c)) { map = t.u32(r, c); break; }
+        out += "B\t" + std::to_string(id) + "\t" + name + "\t" + std::to_string(t.u32(r, 30)) + "\t" +
+               std::to_string(t.u32(r, 31)) + "\t" + std::to_string(map) + "\n";
+        ++n;
+    }
+    if (!writeText(path, out)) return false;
+    std::printf("  battlegrounds: %zu written to %s\n", n, path.c_str());
+    (void)verbose;
+    return true;
+}
+
 // transports.txt: "T path node map x y z flags delay" per TaxiPathNode.dbc row (1.12: ID 0, PathID 1, NodeIndex 2, MapID 3,
 // X/Y/Z 4-6, Flags 7, Delay 8): ships and zeppelins move along these (net/transport.cpp), and "M display z x0 y0 x1 y1"
 // for every transport model with a walkable deck (convertTransports). A run without models keeps the M lines of the

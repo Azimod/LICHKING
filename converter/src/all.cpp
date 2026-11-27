@@ -83,6 +83,9 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         exportSkills(data, folder + "skills.txt", o.verbose);
         exportRecipes(data, folder + "recipes.txt", o.verbose);
         exportTaxi(data, folder + "taxi.txt", o.verbose);
+        exportAchievements(data, folder + "achievements.txt", o.verbose);
+        exportLfgDungeons(data, folder + "lfg_dungeons.txt", o.verbose);
+        exportBattlegrounds(data, folder + "battlegrounds.txt", o.verbose);
         exportLocks(data, folder + "locks.txt", o.verbose);
         exportAreaTriggers(data, folder + "areatriggers.txt", o.verbose);
         exportEmotes(data, folder + "emotes.txt", o.verbose);

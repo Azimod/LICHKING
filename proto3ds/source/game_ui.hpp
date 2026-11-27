@@ -1,7 +1,7 @@
 // game_ui.hpp — the touch screen in the game (UI stages 1-6) and the game side of the controller (stage 5.11).
 //
 // The touch screen is drawn by the GPU from a HudList (320x240, ui_render): a header (window / tab title, pin, money),
-// the content area and a bar of eight tabs at the bottom, 40 px each: Combat (party, target of target, auras,
+// the content area and a bar of eleven tabs at the bottom: Combat (party, target of target, auras,
 // cooldowns, nearby units), Map (zone map with us, units, quest givers, the tracked quest), Bags (item grid / paper
 // doll), Spells (spell book / talents), Quests (log, tracked quest, reputation), Chat (channel tabs, keyboard, quick
 // phrases), Social (group, guild, friends, ignore), Settings (controls, graphics, interface). Windows of NPCs and
@@ -92,7 +92,7 @@ public:
     bool gamePage() const { return gamePage_; }
     void reset();
 
-    enum class Tab : uint8_t { Chat, Bags, Gear, Spells, Quests, Combat, Map, Social, Settings };
+    enum class Tab : uint8_t { Chat, Bags, Gear, Spells, Quests, Combat, Map, Social, Settings, Achievements, Mounts, PvePvp };
     enum class Panel : uint8_t {
         Tabs, Death, Loot, Gossip, Menu, Context, Settings, Vendor, Quest, Trainer, Binder, ItemInfo, Buffs, Invite,
         SpellInfo, Confirm, Bank, Taxi, Mail, Auction, Trade, Keyboard,
@@ -100,6 +100,7 @@ public:
         Pet,       // UI stage 13: the pet's bar, mood, auto-cast, rename, feeding
         Stable,    // UI stage 13: the stable master (hunters)
         Roll,      // 6.88: a group loot roll (Need / Greed / Pass)
+        LfgProposal, BattlegroundReady,
     };
     Panel panel(const w3n::GameSession& g) const;   // what the centre area shows now
     Tab tab() const { return tab_; }
@@ -151,6 +152,9 @@ public:
         CraftSkill, CraftPick, CraftMake, CraftAll, CraftStop, CraftItem,
         CraftHaveMats,   // 6.90: the "have materials" filter
         RollVote,    // 6.88: arg = kRollPass / kRollNeed / kRollGreed for the first roll waiting
+        AchievementFilter, AchievementFilterNext, MountSummon,
+        PveSubmenu, PvePick, PveRole, PveQueue, PveLeave, BgQueue,
+        LfgAccept, LfgReject, BattlegroundEnter, BattlegroundHide,
         ItemCard,    // 6.91: arg = item entry: the item's mini window over whatever is open
         CardClose,   // 6.91: a tap anywhere closes it
         CardLink,    // 6.94: the card's "To chat": the chat keyboard opens with the item's link at the start of the message
@@ -284,6 +288,9 @@ private:
     bool craftCast(w3n::GameSession& g, const Input& in, uint32_t spell, uint64_t itemGuid);
     void spellTabs(int active);                               // the Book / Talents / Skills buttons
     void drawQuestLog(w3n::GameSession& g, const Input& in);
+    void drawAchievements(w3n::GameSession& g);
+    void drawMounts(w3n::GameSession& g);
+    void drawPvePvp(w3n::GameSession& g);
     void drawSocial(w3n::GameSession& g, const Input& in);
     void drawSettings(const Input& in);
     void drawDeath(w3n::GameSession& g, const Input& in);
@@ -314,6 +321,8 @@ private:
     void drawBars(w3n::GameSession& g, const Input& in);
     void drawPet(w3n::GameSession& g, const Input& in);          // UI stage 13
     void drawStable(w3n::GameSession& g, const Input& in);
+    void drawLfgProposal(w3n::GameSession& g);
+    void drawBattlegroundReady(w3n::GameSession& g);
     int petStrip(w3n::GameSession& g, const Input& in);          // the pet's buttons at the bottom of the Combat tab: its height (0 = no pet)
     ui::Image actionIcon(w3n::GameSession& g, const ActionSlot& a);
     std::string actionName(w3n::GameSession& g, const ActionSlot& a) const;
@@ -382,6 +391,9 @@ private:
     void cycleBagFilter(const w3n::GameSession& g);
     int subBags_ = 0, subSpells_ = 0, subSocial_ = 0, subSettings_ = 0;
     int chatChannel_ = 0, chatScroll_ = 0;
+    int achievementFilter_ = 0, achievementFilterIndex_ = 0;
+    int selectedPveId_ = 0, pveSubmenu_ = 0;
+    uint32_t lfgRoles_ = 8;
     bool phrases_ = false;
     int mapMode_ = 0, mapZoom_ = 1;   // mapMode_: 0 our zone, 1 our continent, 2 the world, 3 the picked zone / continent (mapPick*_)
     uint32_t mapPickMap_ = 0, mapPickArea_ = 0;   // 6.69: what a tap on the world / continent picture chose

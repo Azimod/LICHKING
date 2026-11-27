@@ -1527,6 +1527,163 @@ void GameUi::drawQuestLog(w3n::GameSession& g, const Input& in) {
     (void)in;
 }
 
+void GameUi::drawAchievements(w3n::GameSession& g) {
+    const int by = kTabY - 24;
+    if (!g.achievements.loaded()) {
+        list_.textCentered(kTouchW / 2, kTop + 40, tr("No achievements.txt on the SD card", "Falta achievements.txt"), kGrey);
+        return;
+    }
+    std::vector<uint32_t> categories;
+    for (const w3n::Achievement& a : g.achievements.all())
+        if (a.categoryId && std::find(categories.begin(), categories.end(), a.categoryId) == categories.end())
+            categories.push_back(a.categoryId);
+    achievementFilterIndex_ = std::min<int>(achievementFilterIndex_, (int)categories.size());
+    achievementFilter_ = achievementFilterIndex_ ? (int)categories[achievementFilterIndex_ - 1] : 0;
+    char points[48];
+    snprintf(points, sizeof points, "%s %u", tr("Points", "Puntos"), g.achievements.points(g.completedAchievements));
+    list_.textRight(kTouchW - 5, kTop + 3, points, kGold, true, Font::Small);
+    btn(2, kTop + 1, 25, 19, "<", Act::AchievementFilterNext, -1,
+        achievementFilterIndex_ ? Style::Normal : Style::Disabled, Font::Small);
+    const std::string category = achievementFilter_ ? tr("Category", "Categoría") + std::string(" ") + std::to_string(achievementFilter_) :
+                                                      tr("All categories", "Todas");
+    btn(30, kTop + 1, 148, 19, category, Act::AchievementFilter, achievementFilter_, Style::ToggleOn, Font::Small);
+    btn(180, kTop + 1, 25, 19, ">", Act::AchievementFilterNext, 1,
+        achievementFilterIndex_ < (int)categories.size() ? Style::Normal : Style::Disabled, Font::Small);
+    std::vector<const w3n::Achievement*> rows;
+    for (const w3n::Achievement& a : g.achievements.all())
+        if (!achievementFilter_ || a.categoryId == (uint32_t)achievementFilter_) rows.push_back(&a);
+    const int per = 6, rowH = 24, top = kTop + 23;
+    const int pages = std::max(1, ((int)rows.size() + per - 1) / per);
+    page_ = std::min(page_, pages - 1);
+    for (int i = 0; i < per; ++i) {
+        const int index = page_ * per + i;
+        if (index >= (int)rows.size()) break;
+        const w3n::Achievement& a = *rows[index];
+        const int y = top + i * rowH;
+        const bool done = g.completedAchievements.count(a.id) != 0;
+        list_.rect(2, y, kTouchW - 4, rowH - 2, done ? kRowSel : i % 2 ? kRowAlt : kRow);
+        iconBox(4, y + 1, 20, ui::Image(), a.name, done ? kGold : kFrameDim);
+        list_.textFit(28, y + 2, a.name, 230, done ? kGreen : kText, false, Font::Small);
+        list_.textRight(kTouchW - 7, y + 2, std::to_string(a.points), done ? kGold : kGrey, false, Font::Small);
+    }
+    pager(by, page_, pages);
+}
+
+void GameUi::drawMounts(w3n::GameSession& g) {
+    std::vector<uint32_t> mounts;
+    for (uint32_t spell : g.spells)
+        if (g.spellNames.mount(spell) && std::find(mounts.begin(), mounts.end(), spell) == mounts.end()) mounts.push_back(spell);
+    std::sort(mounts.begin(), mounts.end(), [&](uint32_t a, uint32_t b) {
+        return g.spellNames.name(a) < g.spellNames.name(b);
+    });
+    if (mounts.empty()) {
+        list_.textCentered(kTouchW / 2, kTop + 42, tr("No mounts learned", "No hay monturas aprendidas"), kGrey);
+        return;
+    }
+    const int per = 6, rowH = 26, top = kTop + 5, by = kTabY - 24;
+    const int pages = std::max(1, ((int)mounts.size() + per - 1) / per);
+    page_ = std::min(page_, pages - 1);
+    for (int i = 0; i < per; ++i) {
+        const int index = page_ * per + i;
+        if (index >= (int)mounts.size()) break;
+        const uint32_t spell = mounts[index];
+        const int y = top + i * rowH;
+        list_.rect(2, y, kTouchW - 4, rowH - 2, i % 2 ? kRowAlt : kRow);
+        iconBox(4, y + 1, 22, ui::assets().spellIcon(spell), g.spellNames.name(spell), kFrameDim);
+        list_.textFit(30, y + 4, g.spellNames.name(spell), 200, kText, false, Font::Small);
+        btn(kTouchW - 80, y + 2, 74, 20, tr("Summon", "Invocar"), Act::MountSummon, (int)spell, Style::Primary, Font::Small);
+    }
+    pager(by, page_, pages);
+}
+
+void GameUi::drawPvePvp(w3n::GameSession& g) {
+    btn(2, kTop + 1, 154, 20, tr("Dungeons", "Mazmorras"), Act::PveSubmenu, 0,
+        pveSubmenu_ == 0 ? Style::ToggleOn : Style::Toggle, Font::Small);
+    btn(160, kTop + 1, 158, 20, tr("Battles", "Batallas"), Act::PveSubmenu, 1,
+        pveSubmenu_ == 1 ? Style::ToggleOn : Style::Toggle, Font::Small);
+    const w3n::WorldObject* me = g.selfObject();
+    const uint32_t level = me ? me->level() : 0;
+    const int top = kTop + 24, rowH = 23, per = 5, by = kTabY - 24;
+    char line[64];
+    if (pveSubmenu_ == 0) {
+        if (!g.lfgDungeons.loaded()) {
+            list_.textCentered(kTouchW / 2, top + 20, tr("No lfg_dungeons.txt", "Falta lfg_dungeons.txt"), kGrey);
+            return;
+        }
+        std::vector<const w3n::LfgDungeon*> rows;
+        for (const w3n::LfgDungeon& d : g.lfgDungeons.all())
+            if (level && level >= d.minLevel && level <= d.maxLevel) rows.push_back(&d);
+        const int pages = std::max(1, ((int)rows.size() + per - 1) / per);
+        page_ = std::min(page_, pages - 1);
+        for (int i = 0; i < per; ++i) {
+            const int index = page_ * per + i;
+            if (index >= (int)rows.size()) break;
+            const w3n::LfgDungeon& d = *rows[index];
+            const int y = top + i * rowH;
+            const bool selected = (int)d.id == selectedPveId_;
+            list_.rect(2, y, kTouchW - 4, rowH - 1, selected ? kRowSel : i % 2 ? kRowAlt : kRow);
+            list_.textFit(7, y + 2, d.name, 220, kText, false, Font::Small);
+            snprintf(line, sizeof line, "%u-%u", d.minLevel, d.maxLevel);
+            list_.textRight(kTouchW - 8, y + 3, line, kGrey, false, Font::Small);
+            region(2, y, kTouchW - 4, rowH - 1, Act::PvePick, (int)d.id);
+        }
+        btn(2, by, 76, 22, tr("Tank", "Tanque"), Act::PveRole, 2, lfgRoles_ & 2 ? Style::ToggleOn : Style::Toggle, Font::Small);
+        btn(80, by, 76, 22, tr("Healer", "Sanador"), Act::PveRole, 4, lfgRoles_ & 4 ? Style::ToggleOn : Style::Toggle, Font::Small);
+        btn(158, by, 76, 22, tr("DPS", "DPS"), Act::PveRole, 8, lfgRoles_ & 8 ? Style::ToggleOn : Style::Toggle, Font::Small);
+        if (g.lfg.queued) btn(238, by, 80, 22, tr("Leave", "Salir"), Act::PveLeave, 0, Style::Danger, Font::Small);
+        else btn(238, by, 80, 22, tr("Queue", "Cola"), Act::PveQueue, 0,
+                 selectedPveId_ && lfgRoles_ ? Style::Primary : Style::Disabled, Font::Small);
+        if (pages > 1) pager(by - 24, page_, pages);
+    } else {
+        if (!g.battlegrounds.loaded()) {
+            list_.textCentered(kTouchW / 2, top + 20, tr("No battlegrounds.txt", "Falta battlegrounds.txt"), kGrey);
+            return;
+        }
+        std::vector<const w3n::Battleground*> rows;
+        for (const w3n::Battleground& bg : g.battlegrounds.all())
+            if (level && level >= bg.minLevel && level <= bg.maxLevel) rows.push_back(&bg);
+        const int pages = std::max(1, ((int)rows.size() + per - 1) / per);
+        page_ = std::min(page_, pages - 1);
+        for (int i = 0; i < per; ++i) {
+            const int index = page_ * per + i;
+            if (index >= (int)rows.size()) break;
+            const w3n::Battleground& bg = *rows[index];
+            const int y = top + i * rowH;
+            const bool selected = (int)bg.id == selectedPveId_;
+            list_.rect(2, y, kTouchW - 4, rowH - 1, selected ? kRowSel : i % 2 ? kRowAlt : kRow);
+            list_.textFit(7, y + 2, bg.name, 220, kText, false, Font::Small);
+            snprintf(line, sizeof line, "%u-%u", bg.minLevel, bg.maxLevel);
+            list_.textRight(kTouchW - 8, y + 3, line, kGrey, false, Font::Small);
+            region(2, y, kTouchW - 4, rowH - 1, Act::PvePick, (int)bg.id);
+        }
+        btn(238, by, 80, 22, tr("Queue", "Anotarse"), Act::BgQueue, 0,
+            selectedPveId_ ? Style::Primary : Style::Disabled, Font::Small);
+        if (pages > 1) pager(by, page_, pages);
+    }
+}
+
+void GameUi::drawLfgProposal(w3n::GameSession& g) {
+    std::string name = tr("Dungeon", "Mazmorra");
+    for (const w3n::LfgDungeon& d : g.lfgDungeons.all())
+        if (d.id == g.lfg.dungeonId) { name = d.name; break; }
+    window(20, kTop + 28, kTouchW - 40, 112, true);
+    list_.textCentered(kTouchW / 2, kTop + 42, tr("Dungeon ready!", "¡Mazmorra lista!"), kGold, true);
+    list_.textCentered(kTouchW / 2, kTop + 64, name, kText, true, Font::Normal);
+    btn(36, kTop + 92, 116, 28, tr("Enter", "Entrar"), Act::LfgAccept, 0, Style::Primary);
+    btn(168, kTop + 92, 116, 28, tr("Reject", "Rechazar"), Act::LfgReject, 0, Style::Danger);
+}
+
+void GameUi::drawBattlegroundReady(w3n::GameSession& g) {
+    std::string name = tr("Battleground", "Campo de batalla");
+    for (const w3n::Battleground& bg : g.battlegrounds.all())
+        if (bg.mapId == g.battleground.mapId) { name = bg.name; break; }
+    window(20, kTop + 28, kTouchW - 40, 112, true);
+    list_.textCentered(kTouchW / 2, kTop + 42, tr("Battle ready!", "¡Batalla lista!"), kGold, true);
+    list_.textCentered(kTouchW / 2, kTop + 64, name, kText, true, Font::Normal);
+    btn(36, kTop + 92, 148, 28, tr("Enter battle", "Entrar a batalla"), Act::BattlegroundEnter, 0, Style::Primary, Font::Small);
+    btn(192, kTop + 92, 92, 28, tr("Hide", "Ocultar"), Act::BattlegroundHide, 0, Style::Normal, Font::Small);
+}
+
 // ------------------------------------------------------------------ Social: group, guild, friends, ignore
 void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
     const char* names[4] = {tr("Group", "Группа"), tr("Guild", "Гильдия"), tr("Friends", "Друзья"), tr("Ignore", "Игнор")};

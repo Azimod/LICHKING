@@ -410,7 +410,7 @@ constexpr uint32_t MaxLevel = 37, BaseLevel = 38, SpellLevel = 39, DurationIndex
 constexpr uint32_t Speed = 47, Totem = 50, Reagent = 52, ReagentCount = 60, EquippedItemClass = 68;
 constexpr uint32_t EquippedItemSubclass = 69, EquippedItemInvTypes = 70, Effect = 71, EffectDieSides = 74;
 constexpr uint32_t EffectRealPointsPerLevel = 77, EffectBasePoints = 80, EffectImplicitTargetA = 86;
-constexpr uint32_t EffectImplicitTargetB = 89, EffectRadiusIndex = 92, EffectAmplitude = 98;
+constexpr uint32_t EffectImplicitTargetB = 89, EffectRadiusIndex = 92, EffectApplyAuraName = 95, EffectAmplitude = 98;
 constexpr uint32_t EffectChainTargets = 104, EffectItemType = 107, EffectMiscValue = 110;
 constexpr uint32_t EffectTriggerSpell = 116, EffectPointsPerCombo = 119, SpellVisualID = 131;
 constexpr uint32_t SpellIconID = 133, Name = 136, NameSubtext = 153, Description = 170;
@@ -451,6 +451,9 @@ bool exportFactions(const DataDir& data, const std::string& path, bool verbose);
 // Talent trees (talents.txt) and flight masters (taxi.txt) for the 3DS client (UI stages 4/6).
 bool exportTalents(const DataDir& data, const std::string& path, bool verbose);
 bool exportTaxi(const DataDir& data, const std::string& path, bool verbose);
+bool exportAchievements(const DataDir& data, const std::string& path, bool verbose);
+bool exportLfgDungeons(const DataDir& data, const std::string& path, bool verbose);
+bool exportBattlegrounds(const DataDir& data, const std::string& path, bool verbose);
 // Spell descriptions (6.20, spelldesc.bin): the text of every spell with its numbers filled in ($s1, $d, $o1, ${$m1*2} ...), for
 // the spell book / talents / buffs and the Use: / Equip: lines of item tooltips. Format: "SDSC", u32 version 1, u32 count,
 // count x {u32 id, u32 offset (from the file start), u32 length} sorted by id, then the texts (UTF-8, no terminator).

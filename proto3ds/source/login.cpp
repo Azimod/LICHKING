@@ -401,6 +401,9 @@ void LoginFlow::loadDataTables() {
     if (!game_.spellDesc.loaded()) load(game_.spellDesc, "spelldesc.bin");
     if (!game_.skills.loaded()) load(game_.skills, "skills.txt");
     if (!game_.recipes.loaded()) load(game_.recipes, "recipes.txt");
+    if (!game_.achievements.loaded()) load(game_.achievements, "achievements.txt");
+    if (!game_.lfgDungeons.loaded()) load(game_.lfgDungeons, "lfg_dungeons.txt");
+    if (!game_.battlegrounds.loaded()) load(game_.battlegrounds, "battlegrounds.txt");
     if (!game_.taxiTable.loaded()) load(game_.taxiTable, "taxi.txt");
     if (!game_.locks.loaded()) load(game_.locks, "locks.txt");
     if (!game_.areaTriggers.loaded()) load(game_.areaTriggers, "areatriggers.txt");
