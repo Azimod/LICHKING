@@ -172,11 +172,12 @@ static float goBob(const w3n::WorldObject& o, uint32_t nowMs) {
 }
 
 // Units with a creature display in the pack, nearest first. Stage 6.12: up to kCreatureRange each is animated on its own
-// (at most kMaxCreatures), beyond it - to farRange (the draw distance, at most kFarRange) - up to kMaxFar more, posed
+// (at most kMaxCreatures), beyond it - to farRange (the draw distance, at most kFarRange) - up to kMaxFarCreatures more, posed
 // together with the others of their model and drawn with the lighter meshes (render.cpp); no markers in their place.
 static constexpr float kCreatureRange = kCreatureFullAnimRange;
-static constexpr float kFarRange = 200.0f;
-static constexpr size_t kMaxCreatures = 40, kMaxFar = 30;
+static constexpr float kFarRange = 150.0f;
+static constexpr size_t kMaxCreatures = 40, kMaxFarCreatures = 10;
+static constexpr size_t kMaxActiveCreatures = kMaxCreatures + kMaxFarCreatures;
 static float g_farRange = kCreatureRange;   // this frame's (main loop: min(draw distance, kFarRange))
 // Opacity at the far edge: the last 15% of farRange.
 static float farFadeAt(float d2) {
@@ -316,7 +317,7 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
         c.yaw = pose.o;
         float dx = c.pos[0] - camPos[0], dy = c.pos[1] - camPos[1], dz = c.pos[2] - camPos[2];
         float d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 > 4 * kCreatureRange * kCreatureRange) continue;
+        if (d2 > g_farRange * g_farRange) continue;
         float scale = o->fieldF(w3n::UF::OBJECT_SCALE_X);
         c.scale = (scale > 0.05f && scale < 20.0f) ? scale : 1.0f;
         cand.push_back({d2, c});
@@ -335,7 +336,7 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
         c.yaw = o.mv.o;
         float dx = c.pos[0] - camPos[0], dy = c.pos[1] - camPos[1], dz = c.pos[2] - camPos[2];
         float d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 > 4 * kCreatureRange * kCreatureRange) continue;
+        if (d2 > g_farRange * g_farRange) continue;
         float scale = o.fieldF(w3n::UF::OBJECT_SCALE_X);
         c.scale = (scale > 0.05f && scale < 20.0f) ? scale : 1.0f;
         cand.push_back({d2, c});
@@ -377,16 +378,18 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
     }
     if (++g_groundFrame % 120 == 0)   // 6.83: forget units that have not been seen for a while
         for (auto it = g_groundMemo.begin(); it != g_groundMemo.end();) it = g_groundFrame - it->second.frame > 60 ? g_groundMemo.erase(it) : std::next(it);
-    // the nearest kMaxCreatures within kCreatureRange, then the nearest kMaxFar beyond it (ourselves always: withSelf)
-    std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
-    size_t nearN = 0, farN = 0;
-    for (const Cand& x : cand) {
-        if (x.d2 <= kCreatureRange * kCreatureRange) {
-            if (nearN++ < kMaxCreatures) out.push_back(x.c);
-        } else if (farN++ < kMaxFar) {
-            out.push_back(x.c);
-        }
-    }
+    // Keep only the nearest entries from each distance band; kMaxFarCreatures is the far-ring budget.
+    const float nearLimit2 = kCreatureRange * kCreatureRange;
+    const auto farBegin = std::partition(cand.begin(), cand.end(), [nearLimit2](const Cand& c) { return c.d2 <= nearLimit2; });
+    const size_t nearCount = (size_t)(farBegin - cand.begin());
+    const size_t farCount = (size_t)(cand.end() - farBegin);
+    const size_t keepNear = std::min(nearCount, kMaxCreatures);
+    const size_t keepFar = std::min(farCount, std::min(kMaxFarCreatures, kMaxActiveCreatures - keepNear));
+    const auto nearer = [](const Cand& a, const Cand& b) { return a.d2 < b.d2; };
+    std::partial_sort(cand.begin(), cand.begin() + (long)keepNear, farBegin, nearer);
+    std::partial_sort(farBegin, farBegin + (long)keepFar, cand.end(), nearer);
+    for (size_t i = 0; i < keepNear; ++i) out.push_back(cand[i].c);
+    for (size_t i = 0; i < keepFar; ++i) out.push_back((farBegin + (long)i)->c);
 }
 
 // Closed doors and gates near the walker (stage 5.41): GAMEOBJECT_TYPE_DOOR in state READY (closed) whose model is drawn; each is an
@@ -2584,25 +2587,36 @@ int main() {
                     float dx = c.pos[0] - cam.pos[0], dy = c.pos[1] - cam.pos[1];
                     return dx * dx + dy * dy;
                 };
-                const auto near45 = std::stable_partition(creatures.begin(), creatures.end(), [&](const CreatureInstance& c) {
-                    return d2(c) <= 45.0f * 45.0f;
-                });
-                const auto mid = std::stable_partition(near45, creatures.end(), [&](const CreatureInstance& c) {
-                    return d2(c) <= kCreatureRange * kCreatureRange;
-                });
-                const size_t nNear45 = (size_t)(near45 - creatures.begin());
-                const size_t nMid = (size_t)(mid - near45), nFar = (size_t)(creatures.end() - mid);
-                const size_t farCap = std::min(cap, kMaxFar);
+                const float near45Limit2 = 45.0f * 45.0f;
+                const float nearLimit2 = kCreatureRange * kCreatureRange;
+                size_t nNear45 = 0, nMid = 0, nFar = 0;
+                for (const CreatureInstance& c : creatures) {
+                    const float distance2 = d2(c);
+                    if (distance2 <= near45Limit2) ++nNear45;
+                    else if (distance2 <= nearLimit2) ++nMid;
+                    else ++nFar;
+                }
+                const size_t farCap = std::min(cap, kMaxFarCreatures);
                 const size_t keepNear45 = std::min(nNear45, nearCap);
                 const size_t midCap = cap > keepNear45 ? cap - keepNear45 : 0;
                 if (nNear45 > nearCap || nMid > midCap || nFar > farCap) {
-                    std::vector<CreatureInstance> keep;
-                    std::sort(creatures.begin(), near45, [&](const CreatureInstance& a, const CreatureInstance& b) { return d2(a) < d2(b); });
-                    std::sort(near45, mid, [&](const CreatureInstance& a, const CreatureInstance& b) { return d2(a) < d2(b); });
-                    std::sort(mid, creatures.end(), [&](const CreatureInstance& a, const CreatureInstance& b) { return d2(a) < d2(b); });
-                    keep.assign(creatures.begin(), creatures.begin() + (long)keepNear45);
-                    keep.insert(keep.end(), near45, near45 + (long)std::min(nMid, midCap));
-                    keep.insert(keep.end(), mid, mid + (long)std::min(nFar, farCap));
+                    const auto near45 = std::partition(creatures.begin(), creatures.end(), [&](const CreatureInstance& c) {
+                        return d2(c) <= near45Limit2;
+                    });
+                    const auto mid = std::partition(near45, creatures.end(), [&](const CreatureInstance& c) {
+                        return d2(c) <= nearLimit2;
+                    });
+                    const size_t keepMid = std::min(nMid, midCap);
+                    const size_t keepFar = std::min(nFar, farCap);
+                    const auto nearer = [&](const CreatureInstance& a, const CreatureInstance& b) { return d2(a) < d2(b); };
+                    std::partial_sort(creatures.begin(), creatures.begin() + (long)keepNear45, near45, nearer);
+                    std::partial_sort(near45, near45 + (long)keepMid, mid, nearer);
+                    std::partial_sort(mid, mid + (long)keepFar, creatures.end(), nearer);
+                    static std::vector<CreatureInstance> keep;
+                    keep.clear();
+                    keep.insert(keep.end(), creatures.begin(), creatures.begin() + (long)keepNear45);
+                    keep.insert(keep.end(), near45, near45 + (long)keepMid);
+                    keep.insert(keep.end(), mid, mid + (long)keepFar);
                     creatures.swap(keep);
                 }
             }

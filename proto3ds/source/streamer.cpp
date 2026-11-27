@@ -1623,6 +1623,7 @@ struct FarObjVB {
 };
 std::unordered_map<int, FarObjVB> g_foVB;   // [tileY * 64 + tileX]
 constexpr size_t kFarObjCache = 160;   // (6.34: to the horizon)
+constexpr int kFarObjBuildBudget = 4;  // preserves two buffers per eye for a stereo frame
 
 void farObjLoad() {
     const uint32_t size = streamerEntrySize(W3D_ENTRY_FAROBJ, 0);
@@ -1674,17 +1675,20 @@ bool streamerFarDraws(const float cam[3], float maxDist, float detailDist, std::
     out.clear();
     g_stats.farDrawn = 0;
     if (!g_farHd || !g_farTex || g_farTex->state != AssetState::Ready || g_farTex == &g_white) return false;
-    ++g_farFrame;
-    static bool detailed[64 * 64];
-    memset(detailed, 0, sizeof detailed);
+    static uint32_t detailedStamp[64 * 64] = {};
+    if (++g_farFrame == 0) {
+        memset(detailedStamp, 0, sizeof detailedStamp);
+        g_farFrame = 1;
+    }
     for (const Tile* t : g_ready)
-        if (t->tx >= 0 && t->tx < 64 && t->ty >= 0 && t->ty < 64 && !tileBeyond(t->tx, t->ty, cam, detailDist)) detailed[t->ty * 64 + t->tx] = true;
+        if (t->tx >= 0 && t->tx < 64 && t->ty >= 0 && t->ty < 64 && !tileBeyond(t->tx, t->ty, cam, detailDist))
+            detailedStamp[t->ty * 64 + t->tx] = g_farFrame;
     const float TS = W3D_FAR_TILE_SIZE;
     const int ctx = (int)floorf(32.0f - cam[1] / TS), cty = (int)floorf(32.0f - cam[0] / TS);
     const int r = (int)ceilf(maxDist / TS) + 1;
     for (int ty = std::max(0, cty - r); ty <= std::min(63, cty + r); ++ty)
         for (int tx = std::max(0, ctx - r); tx <= std::min(63, ctx + r); ++tx) {
-            if (detailed[ty * 64 + tx]) continue;
+            if (detailedStamp[ty * 64 + tx] == g_farFrame) continue;
             const W3dFarTile* ft = w3d_far_tile(g_farBlob.data(), tx, ty);
             if (!ft) continue;
             float minX, minY;
@@ -1735,18 +1739,26 @@ bool streamerFarObjectDraws(const float cam[3], float maxDist, float detailDist,
     if (!g_foHd || !g_foTex || g_foTex->state != AssetState::Ready || g_foTex == &g_white) return false;
     const float zs = g_farHd ? g_farHd->zScale : 0.25f;
     static uint32_t frame = 0;
-    ++frame;
+    static uint32_t loadedStamp[64 * 64] = {};
+    if (++frame == 0) {
+        memset(loadedStamp, 0, sizeof loadedStamp);
+        frame = 1;
+    }
     static const Tile* loaded[64 * 64];
-    memset(loaded, 0, sizeof loaded);
     for (const Tile* t : g_ready)
-        if (t->tx >= 0 && t->tx < 64 && t->ty >= 0 && t->ty < 64) loaded[t->ty * 64 + t->tx] = t;
+        if (t->tx >= 0 && t->tx < 64 && t->ty >= 0 && t->ty < 64) {
+            const int k = t->ty * 64 + t->tx;
+            loaded[k] = t;
+            loadedStamp[k] = frame;
+        }
     const W3dFarObject* objs = w3d_farobj_objects(g_foBlob.data());
     const W3dFarShell* shells = w3d_farobj_shells(g_foBlob.data());
     const float TS = W3D_FAR_TILE_SIZE;
     const int ctx = (int)floorf(32.0f - cam[1] / TS), cty = (int)floorf(32.0f - cam[0] / TS);
     const int r = (int)ceilf(maxDist / TS) + 2;   // (a building may stand well beyond its tile)
     int built = 0;
-    static std::vector<std::pair<uint32_t, uint32_t>> shown;   // building groups a loaded tile shows: (model id, instance index)
+    struct ShownBuilding { uint32_t model; float pos[3]; };
+    static std::vector<ShownBuilding> shown;
     for (int ty = std::max(0, cty - r); ty <= std::min(63, cty + r); ++ty)
         for (int tx = std::max(0, ctx - r); tx <= std::min(63, ctx + r); ++tx) {
             const int k = ty * 64 + tx;
@@ -1754,7 +1766,7 @@ bool streamerFarObjectDraws(const float cam[3], float maxDist, float detailDist,
             if (!count) continue;
             auto it = g_foVB.find(k);
             if (it == g_foVB.end() || !it->second.v) {
-                if (built >= 2) continue;   // at most two new buffers a frame (a few thousand vertices each)
+                if (built >= kFarObjBuildBudget) continue;
                 uint32_t nv = 0, ni = 0;
                 for (uint32_t i = 0; i < count; ++i) { nv += shells[objs[first + i].shell].vertCount; ni += shells[objs[first + i].shell].indexCount; }
                 if (!nv || nv > 65535) continue;
@@ -1791,7 +1803,7 @@ bool streamerFarObjectDraws(const float cam[3], float maxDist, float detailDist,
             d.origin[0] = minX; d.origin[1] = minY; d.origin[2] = 0;
             memcpy(d.center, vb.center, sizeof d.center);
             d.radius = vb.radius;
-            const Tile* t = loaded[k];
+            const Tile* t = loadedStamp[k] == frame ? loaded[k] : nullptr;
             // 6.34: the whole tile beyond the real buildings' distance (its nearest building centre farther than detailDist)
             bool allBeyond = t != nullptr;
             for (uint32_t i = 0; i < count && allBeyond; ++i) {
@@ -1814,8 +1826,12 @@ bool streamerFarObjectDraws(const float cam[3], float maxDist, float detailDist,
                 const Instance& in = t->instances[m];
                 if (!in.model || !in.model->building) continue;
                 const bool vis = in.bldg ? (in.bldg <= t->bldgs.size() && t->bldgs[in.bldg - 1].open) : in.model->drawable;
-                if (vis) shown.push_back({in.model->id, m});
+                if (vis) shown.push_back({in.model->id, {in.pos[0], in.pos[1], in.pos[2]}});
             }
+            std::sort(shown.begin(), shown.end(), [](const ShownBuilding& a, const ShownBuilding& b) {
+                if (a.model != b.model) return a.model < b.model;
+                return a.pos[0] < b.pos[0];
+            });
             uint32_t runStart = 0, runEnd = 0;
             auto flush = [&]() {
                 if (runEnd > runStart) { FarObjDraw e = d; e.idx = vb.i + runStart; e.count = runEnd - runStart; out.push_back(e); }
@@ -1827,12 +1843,18 @@ bool streamerFarObjectDraws(const float cam[3], float maxDist, float detailDist,
                 // 6.34: a building whose centre is beyond the real buildings' distance is a shell (overlap rather than a gap)
                 const float ox = o.pos[0] - cam[0], oy = o.pos[1] - cam[1], oz = o.pos[2] - cam[2];
                 const bool beyond = ox * ox + oy * oy + oz * oz > detailDist * detailDist;
-                for (const auto& [mid, m] : shown) {
-                    if (beyond) break;
-                    if (mid != o.groupModel) continue;
-                    const Instance& in = t->instances[m];
-                    if (fabsf(in.pos[0] - o.groupPos[0]) < 0.05f && fabsf(in.pos[1] - o.groupPos[1]) < 0.05f &&
-                        fabsf(in.pos[2] - o.groupPos[2]) < 0.05f) { open = true; break; }
+                if (!beyond) {
+                    const std::pair<uint32_t, float> key{o.groupModel, o.groupPos[0] - 0.05f};
+                    auto match = std::lower_bound(shown.begin(), shown.end(), key,
+                        [](const ShownBuilding& a, const std::pair<uint32_t, float>& b) {
+                            return a.model < b.first || (a.model == b.first && a.pos[0] < b.second);
+                        });
+                    for (; match != shown.end() && match->model == o.groupModel; ++match) {
+                        if (match->pos[0] >= o.groupPos[0] + 0.05f) break;
+                        if (fabsf(match->pos[0] - o.groupPos[0]) < 0.05f &&
+                            fabsf(match->pos[1] - o.groupPos[1]) < 0.05f &&
+                            fabsf(match->pos[2] - o.groupPos[2]) < 0.05f) { open = true; break; }
+                    }
                 }
                 const uint32_t a = vb.objStart[i], b = vb.objStart[i + 1];
                 if (open || a == b) { flush(); continue; }

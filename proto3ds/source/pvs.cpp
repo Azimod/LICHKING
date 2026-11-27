@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 namespace pvs {
 namespace {
@@ -39,6 +40,37 @@ Thread g_thread = nullptr;
 std::atomic<bool> g_quit{false};
 uint32_t g_useClock = 0;
 uint32_t g_cellReads = 0;
+Tile* g_liveTileAt[64 * 64];
+uint32_t g_liveTileStamp[64 * 64] = {};
+uint32_t g_liveTileGeneration = 0;
+size_t g_liveTileCount = SIZE_MAX;
+
+void indexLiveTiles(const std::vector<Tile*>& tiles) {
+    bool changed = tiles.size() != g_liveTileCount;
+    for (Tile* t : tiles) {
+        if (t->tx < 0 || t->tx >= 64 || t->ty < 0 || t->ty >= 64) { changed = true; continue; }
+        const size_t k = (size_t)t->ty * 64 + (size_t)t->tx;
+        if (g_liveTileStamp[k] != g_liveTileGeneration || g_liveTileAt[k] != t) changed = true;
+    }
+    if (!changed) return;
+    if (++g_liveTileGeneration == 0) {
+        std::fill(std::begin(g_liveTileStamp), std::end(g_liveTileStamp), 0);
+        g_liveTileGeneration = 1;
+    }
+    for (Tile* t : tiles) {
+        if (t->tx < 0 || t->tx >= 64 || t->ty < 0 || t->ty >= 64) continue;
+        const size_t k = (size_t)t->ty * 64 + (size_t)t->tx;
+        g_liveTileAt[k] = t;
+        g_liveTileStamp[k] = g_liveTileGeneration;
+    }
+    g_liveTileCount = tiles.size();
+}
+
+Tile* liveTile(int tx, int ty) {
+    if (tx < 0 || tx >= 64 || ty < 0 || ty >= 64) return nullptr;
+    const size_t k = (size_t)ty * 64 + (size_t)tx;
+    return g_liveTileStamp[k] == g_liveTileGeneration ? g_liveTileAt[k] : nullptr;
+}
 
 int findTile(int tx, int ty) {
     uint32_t lo = 0, hi = (uint32_t)g_tilesv.size();   // sorted by (tx, ty)
@@ -125,6 +157,9 @@ void unload() {
     g_sortedOffs.clear();
     g_cache.clear();
     g_queue.clear();
+    std::fill(std::begin(g_liveTileStamp), std::end(g_liveTileStamp), 0);
+    g_liveTileGeneration = 0;
+    g_liveTileCount = SIZE_MAX;
     std::snprintf(g_status, sizeof g_status, "no PVS");
 }
 
@@ -205,17 +240,17 @@ FrameInfo frame(const float cam[3], float drawDist, const std::vector<Tile*>& ti
     if (!g_h) { fi.why = 1; return fi; }
     if (!enabled || !rs.doodads) { fi.why = 2; return fi; }
     if (rs.doodadRange < g_h->occRange - 0.01f || rs.doodadRange > g_h->maxRange + 0.01f || drawDist > g_h->maxDist + 0.5f) { fi.why = 3; return fi; }
-    // the camera's tile
-    Tile* ct = nullptr;
-    for (Tile* t : tiles) {
-        if (!t->th) continue;
-        const float* o = t->th->origin;
-        if (cam[0] >= o[0] && cam[0] < o[0] + 533.33333f && cam[1] >= o[1] && cam[1] < o[1] + 533.33333f) { ct = t; break; }
-    }
-    if (!ct) { fi.why = 4; return fi; }
+    indexLiveTiles(tiles);
+    const int camTx = (int)floorf(32.0f - cam[1] / kTileSize);
+    const int camTy = (int)floorf(32.0f - cam[0] / kTileSize);
+    Tile* ct = liveTile(camTx, camTy);
+    if (!ct || !ct->th) { fi.why = 4; return fi; }
     // every tile around it that is in has every building shown (the occluders of the set must be there; checked below too)
-    for (Tile* t : tiles)
-        if (std::abs(t->tx - ct->tx) <= 1 && std::abs(t->ty - ct->ty) <= 1 && t->bldgsClosed > 0) { fi.why = 5; return fi; }
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx) {
+            Tile* t = liveTile(ct->tx + dx, ct->ty + dy);
+            if (t && t->bldgsClosed > 0) { fi.why = 5; return fi; }
+        }
     const int ti = findTile(ct->tx, ct->ty);
     if (ti < 0) { fi.why = 4; return fi; }
     const W3dPvsTile* pt = &g_tilesv[(size_t)ti];
@@ -275,9 +310,7 @@ FrameInfo frame(const float cam[3], float drawDist, const std::vector<Tile*>& ti
             const int dtx = (int8_t)p[0], dty = (int8_t)p[1];
             p += 2;
             if (std::abs(dtx) <= 1 && std::abs(dty) <= 1) {
-                bool have = false;
-                for (Tile* x : tiles) if (x->tx == ct->tx + dtx && x->ty == ct->ty + dty) { have = true; break; }
-                if (!have) { fi.why = 5; return fi; }
+                if (!liveTile(ct->tx + dtx, ct->ty + dty)) { fi.why = 5; return fi; }
             }
             for (int kind = 0; kind < 3; ++kind) {
                 const uint32_t n = w3d_pvs_varint(&p, end);
@@ -296,8 +329,7 @@ FrameInfo frame(const float cam[3], float drawDist, const std::vector<Tile*>& ti
         for (uint32_t g = 0; g < groups && end - p >= 2; ++g) {
             const int tx = ct->tx + (int8_t)p[0], ty = ct->ty + (int8_t)p[1];
             p += 2;
-            Tile* t = nullptr;
-            for (Tile* x : tiles) if (x->tx == tx && x->ty == ty) { t = x; break; }
+            Tile* t = liveTile(tx, ty);
             if (t) {
                 t->pvsStamp = stamp;
                 if (t->th && t->pvsTerr.size() != t->th->batchCount) t->pvsTerr.assign(t->th->batchCount, 0);

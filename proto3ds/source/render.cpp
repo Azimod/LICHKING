@@ -421,6 +421,26 @@ struct Frustum {
     }
 };
 
+struct FarSelection {
+    std::vector<FarDraw> ground;
+    std::vector<FarObjDraw> buildings;
+    GpuTex* atlas = nullptr;
+    GpuTex* palette = nullptr;
+    const uint16_t* indices = nullptr;
+    float groundZScale = 0.25f, buildingZScale = 0.25f;
+    bool groundReady = false, buildingsReady = false, valid = false;
+};
+FarSelection g_farSelection;
+
+void prepareFarSelection(const Camera& cam, const Frustum& fr) {
+    g_farSelection.groundReady = streamerFarDraws(cam.pos, fr.horizon, fr.maxDist, g_farSelection.ground,
+                                                  &g_farSelection.atlas, &g_farSelection.indices,
+                                                  &g_farSelection.groundZScale);
+    g_farSelection.buildingsReady = streamerFarObjectDraws(cam.pos, fr.horizon, fr.maxDist, g_farSelection.buildings,
+                                                           &g_farSelection.palette, &g_farSelection.buildingZScale);
+    g_farSelection.valid = true;
+}
+
 static uint32_t g_gtOff = 0;   // 6.46: RenderSettings::gpuTestOff of this frame (the GPU test)
 struct BindCache {
     GpuTex* unit[3] = {nullptr, nullptr, nullptr};   // (6.32: was [2] - the terrain's third texture (5.47) wrote past it)
@@ -663,15 +683,12 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
     // sky. Both texture units sample the colour atlas (vertex a = 0), r = baked light; 0.6 yd lower than the true heights so
     // that wherever it touches the detailed ground, the detailed one is in front.
     {
-        static std::vector<FarDraw> far;
-        GpuTex* atlas = nullptr;
-        const uint16_t* fidx = nullptr;
-        float zs = 0.25f;
-        if (streamerFarDraws(cam.pos, fr.horizon, fr.maxDist, far, &atlas, &fidx, &zs)) {
+        const FarSelection& selection = g_farSelection;
+        if (selection.groundReady) {
             setTerrainEnv(2);
-            bc.bind(0, atlas, fc);
-            bc.bind(1, atlas, fc);
-            for (const FarDraw& d : far) {
+            bc.bind(0, selection.atlas, fc);
+            bc.bind(1, selection.atlas, fc);
+            for (const FarDraw& d : selection.ground) {
                 if (!fr.sphereFar(d.center, d.radius)) continue;
                 if (pvsFarSkip(rs, cam.pos, d.center, d.radius)) { ++fc.pvsFar; continue; }   // 6.54d
                 C3D_BufInfo* buf = C3D_GetBufInfo();
@@ -680,10 +697,11 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
                 C3D_Mtx mv;
                 camRelative(&mv, view, d.origin, cam.pos);
                 C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_terrainSh.uMV, &mv);
-                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uScale, W3D_FAR_XY_SCALE, W3D_FAR_XY_SCALE, zs, W3D_FAR_UV_SCALE);
+                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uScale, W3D_FAR_XY_SCALE, W3D_FAR_XY_SCALE,
+                              selection.groundZScale, W3D_FAR_UV_SCALE);
                 C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uOffset, 0, 0, -W3D_FAR_SINK, 0);
                 drawFlush();
-                C3D_DrawElements(GPU_TRIANGLES, W3D_FAR_INDICES, C3D_UNSIGNED_SHORT, fidx);
+                C3D_DrawElements(GPU_TRIANGLES, W3D_FAR_INDICES, C3D_UNSIGNED_SHORT, selection.indices);
                 ++fc.drawCalls;
                 fc.tris += W3D_FAR_INDICES / 3;
             }
@@ -692,16 +710,14 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
     // 6.29: the far buildings - coarse shells of the large buildings whose tile is not loaded or that their tile does not show
     // yet, with the far ground's shader (palette on both units); drawn from both sides (a shell is not closed everywhere)
     {
-        static std::vector<FarObjDraw> fo;
-        GpuTex* pal = nullptr;
-        float zs = 0.25f;
-        if (streamerFarObjectDraws(cam.pos, fr.horizon, fr.maxDist, fo, &pal, &zs)) {
+        const FarSelection& selection = g_farSelection;
+        if (selection.buildingsReady) {
             setTerrainEnv(2);
-            bc.bind(0, pal, fc);
-            bc.bind(1, pal, fc);
+            bc.bind(0, selection.palette, fc);
+            bc.bind(1, selection.palette, fc);
             C3D_CullFace(GPU_CULL_NONE);
             const W3dTerrainVertex* boundV = nullptr;
-            for (const FarObjDraw& d : fo) {
+            for (const FarObjDraw& d : selection.buildings) {
                 if (!fr.sphereFar(d.center, d.radius)) continue;
                 if (pvsFarSkip(rs, cam.pos, d.center, d.radius)) { ++fc.pvsFar; continue; }   // 6.54d
                 if (d.verts != boundV) {
@@ -711,7 +727,8 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
                     C3D_Mtx mv;
                     camRelative(&mv, view, d.origin, cam.pos);
                     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_terrainSh.uMV, &mv);
-                    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uScale, W3D_FAROBJ_XY_SCALE, W3D_FAROBJ_XY_SCALE, zs, W3D_FAR_UV_SCALE);
+                    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uScale, W3D_FAROBJ_XY_SCALE, W3D_FAROBJ_XY_SCALE,
+                                  selection.buildingZScale, W3D_FAR_UV_SCALE);
                     C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uOffset, 0, 0, 0, 0);
                     boundV = d.verts;
                 }
@@ -2645,6 +2662,7 @@ void rendererEndFrame() {
     g_fxCreatures = nullptr;
     g_prepared = false;
     g_posedList = nullptr;
+    g_farSelection.valid = false;
 }
 
 void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSettings& rsIn, FrameCounters& fc,
@@ -2661,6 +2679,8 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
     Mtx_LookAt(&view, FVec3_New(0, 0, 0), FVec3_New(f[0], f[1], f[2]), FVec3_New(0, 0, 1), false);
     Frustum fr;
     frameFrustum(cam, rs, fr);
+    if (!g_prepared && fc.eyes == 0) g_farSelection.valid = false;
+    if (!g_farSelection.valid && !(g_gtOff & kGtTerrain)) prepareFarSelection(cam, fr);
     // Under the surface (stage 5.26): the water's colour all around, sight ends at its fog distance (Light.dbc underwater
     // parameters): no sky, and nothing farther than that is drawn at all.
     const float keepX = g_fogX, keepY = g_fogY;
