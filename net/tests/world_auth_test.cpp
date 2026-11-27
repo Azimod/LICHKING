@@ -128,16 +128,22 @@ Bytes characterList() {
         const std::string name = "Hero" + std::to_string(i);
         body.insert(body.end(), name.begin(), name.end());
         body.push_back(0);
-        body.insert(body.end(), 9, 0);   // race through level
-        body.insert(body.end(), 8, 0);   // zone and map
+        body.insert(body.end(), {static_cast<uint8_t>(i + 1), static_cast<uint8_t>(i + 1),
+                                 static_cast<uint8_t>(i & 1), 2, 3, 4, 5, 6, static_cast<uint8_t>(20 + i)});
+        put32(body, 100 + i);            // zone
+        put32(body, 200 + i);            // map
         body.insert(body.end(), 12, 0);  // position
-        body.insert(body.end(), 12, 0);  // guild, flags, customize flags
-        body.push_back(0);               // first login
-        body.insert(body.end(), 12, 0);  // pet data
+        put32(body, 300 + i);            // guild
+        put32(body, 400 + i);            // character flags
+        put32(body, 0x01020304 + i);     // customization flags
+        body.push_back(i & 1);           // first login
+        put32(body, 500 + i);            // pet display id
+        put32(body, 600 + i);            // pet level
+        put32(body, 700 + i);            // pet family
         for (int slot = 0; slot < 23; ++slot) {
-            put32(body, 0);
-            body.push_back(0);
-            put32(body, 0);
+            put32(body, 100000 + i * 100 + slot);
+            body.push_back(static_cast<uint8_t>(slot + 1));
+            put32(body, 200000 + i * 100 + slot);
         }
     }
     body.resize(32767, 0);
@@ -253,7 +259,17 @@ int main() {
             client.statusStage() == "waiting auth_resp: rx=4 op=0x01EE sz=15";
         sleepMs(1);
     }
-    const bool receivedNine = client.state() == WorldClient::State::CharSelect && client.characters().size() == 9;
+    const auto& characters = client.characters();
+    const bool receivedNine = client.state() == WorldClient::State::CharSelect && characters.size() == 9;
+    const bool enumFieldsAligned = receivedNine && characters[1].guid == 0x1001 &&
+        characters[1].name == "Hero1" && characters[1].race == 2 && characters[1].cls == 2 &&
+        characters[1].gender == 1 && characters[1].skin == 2 && characters[1].face == 3 &&
+        characters[1].hairStyle == 4 && characters[1].hairColor == 5 && characters[1].facialHair == 6 &&
+        characters[1].level == 21 && characters[1].zone == 101 && characters[1].map == 201 &&
+        characters[1].guild == 301 && characters[1].flags == 401 && characters[1].firstLogin &&
+        characters[1].equipDisplay[18] == 100118 && characters[1].equipInv[18] == 19 &&
+        characters[8].guid == 0x1008 && characters[8].name == "Hero8" && characters[8].race == 9 &&
+        characters[8].level == 28 && characters[8].zone == 108 && characters[8].equipDisplay[18] == 100818;
     const bool receivedBurstInOrder =
         receivedBurst == std::vector<uint16_t>{0x2EF, 0x255, 0x0FD};
     client.close();
@@ -261,11 +277,12 @@ int main() {
     server.join();
     ::close(listener);
 
-    if (!started || !receivedNine || !receivedBurstInOrder || !sawAuthResponseDiagnostic || !serverOk) {
+    if (!started || !receivedNine || !enumFieldsAligned || !receivedBurstInOrder ||
+        !sawAuthResponseDiagnostic || !serverOk) {
         std::fprintf(stderr, "world auth handshake test failed: client=%s, server=%s\n",
                      client.error().c_str(), serverError.c_str());
         return 1;
     }
-    std::puts("WotLK world auth handshake passed (captured AuthSession, encrypted response burst, CHAR_ENUM)");
+    std::puts("WotLK world auth and 23-slot CHAR_ENUM passed");
     return 0;
 }

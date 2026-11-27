@@ -78,7 +78,8 @@ struct Character {
     float x = 0, y = 0, z = 0;
     uint32_t guild = 0, flags = 0;
     bool firstLogin = false;
-    // what the character wears, per equipment slot 0..18 (+ the first bag): ItemDisplayInfo id and inventory type
+    // Visible equipment slots 0..18: ItemDisplayInfo id and inventory type. The enum packet has 23 slots total,
+    // including four bags, which are consumed but not rendered.
     uint32_t equipDisplay[20] = {};
     uint8_t equipInv[20] = {};
 };

@@ -20,6 +20,8 @@ enum : uint16_t {
     SMSG_TRIGGER_CINEMATIC = 0x0FA, CMSG_COMPLETE_CINEMATIC = 0x0FC,
 };
 const uint8_t AUTH_OK = 0x0C, AUTH_WAIT_QUEUE = 0x1B;
+constexpr int kCharEnumEquipmentSlots = 23;
+constexpr int kVisibleEquipmentSlots = 19;
 
 bool pump(TcpSocket& s, Bytes& buf) {
     uint8_t tmp[4096];
@@ -567,14 +569,16 @@ void WorldClient::handle(Packet& p) {
                 c.zone = r.u32(); c.map = r.u32();
                 c.x = r.f32(); c.y = r.f32(); c.z = r.f32();
                 c.guild = r.u32(); c.flags = r.u32();
-                r.u32();  // customize flags
+                r.u32();  // WotLK character customization flags
                 c.firstLogin = r.u8() != 0;
-                r.skip(12);   // pet display, level, family
-                for (int k = 0; k < 19; ++k) {
-                    uint32_t display = r.u32();
-                    uint8_t inventoryType = r.u8();
-                    r.u32();  // enchant visual
-                    if (k < 20) {
+                r.u32();  // pet display id
+                r.u32();  // pet level
+                r.u32();  // pet family
+                for (int k = 0; k < kCharEnumEquipmentSlots; ++k) {
+                    const uint32_t display = r.u32();
+                    const uint8_t inventoryType = r.u8();
+                    r.u32();  // enchant visual id
+                    if (k < kVisibleEquipmentSlots) {
                         c.equipDisplay[k] = display;
                         c.equipInv[k] = inventoryType;
                     }

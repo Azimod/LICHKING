@@ -140,7 +140,7 @@ def send_enum(state):
     for guid, name, race, cls, lvl, x, y, z, look, equip in chars:
         out += struct.pack("<Q", guid) + name.encode() + b"\0" + bytes([race, cls, look[0]]) + bytes(look[1:6])
         out += bytes([lvl]) + struct.pack("<IIfffII", 12, 0, x, y, z, 0, 0) + b"\0" * 4 + b"\0" + b"\0" * 12
-        for slot in range(19):
+        for slot in range(23):
             d, inv = equip.get(slot, (0, 0))
             out += struct.pack("<IBI", d, inv, 0)
     state["send"](0x03B, bytes([len(chars)]) + out, split=True)

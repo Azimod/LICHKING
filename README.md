@@ -264,7 +264,7 @@ Run `w3dconv` without arguments to inspect all supported options.
 
 ### Shared asset packs
 
-A full `--all` conversion can place shared textures, models, buildings, and other reusable assets in `common.w3dp` and further `commonN.w3dp` parts. Map-specific geometry and placements go into `map<ID>.w3dp` files. These files form one consistent set and should be copied together.
+A full `--all` conversion can place shared textures, models, buildings, and other reusable assets in `common.w3dp` and further `commonN.w3dp` parts. Map-specific geometry and placements go into `map<ID>.w3dp` files. These files form one consistent set and should be copied together. Player race models used in the character-selection scene and the world require the conversion's player assets (`--players`; included by `--all`) and, for shared-pool conversions, the matching `common*.w3dp` files beside the map packs. The client adds that pool to the map pack's asset index.
 
 `map0.w3dp` covers Eastern Kingdoms and `map1.w3dp` Kalimdor. `test.w3dp` can be used for a limited Eastern Kingdoms conversion. FAT32 limits individual files to 4 GB; the converter can split shared pools into smaller parts.
 
