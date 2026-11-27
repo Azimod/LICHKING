@@ -226,7 +226,7 @@ int main(int argc, char** argv) {
         {"bags_destroy", bagsReady, (int)GameUi::Tab::Bags, 6948, GameUi::Act::Destroy, -1, 2, 0x111},
         {"gear", bagsReady, (int)GameUi::Tab::Gear, 0, GameUi::Act::Unequip, -1, 1, 0x10B},
         {"loot", [](GameSession& s) { return s.lootWindow.open && s.itemInfoIfKnown(750); }, -1, 0, GameUi::Act::LootItem, 1, 1, 0x108},
-        {"loot_all", [](GameSession& s) { return s.lootWindow.open && s.itemInfoIfKnown(750); }, -1, 0, GameUi::Act::LootAll, -1, 1, 0x15F},
+        {"loot_all", [](GameSession& s) { return s.lootWindow.open && s.itemInfoIfKnown(750); }, -1, 0, GameUi::Act::LootAll, -1, 1, 0},
         {"gossip", [](GameSession& s) { return s.gossip.open && !s.gossip.text.empty(); }, -1, 0, GameUi::Act::GossipOption, 1, 1, 0x17C},
         {"dead", [](GameSession& s) { return s.life() == Life::Dead && !s.resurrectOffer.active; }, (int)GameUi::Tab::Combat, 0, GameUi::Act::Release, -1, 1, 0x15A},
         {"ghost", [](GameSession& s) { return s.life() == Life::Ghost && s.corpse.known && s.stats.teleports > 0; }, -1, 0,
@@ -263,6 +263,11 @@ int main(int argc, char** argv) {
                 if (r.sent.size() != before || r.ui.panel(r.s) != GameUi::Panel::Confirm) ok = false;
                 r.draw(std::string(c.name) + "_armed");
             }
+        }
+        if (ok && std::string(c.name) == "loot_all") {
+            ok = r.s.lootWindow.open && !r.sentOp(0x15F);
+            r.draw("loot_all_window_stays_open");
+            ok = r.tap(GameUi::Act::LootClose) && r.sentOp(0x15F) && !r.s.lootWindow.open;
         }
         if (c.expect) ok = ok && r.sentOp(c.expect);
         if (ok && c.expect == 0x17C) ok = r.sent.back().data.size() == 12 && r.sent.back().data[8] == 1;
@@ -440,6 +445,9 @@ int main(int argc, char** argv) {
         {   // quest details -> Accept (and the Decline path with A)
             Rig r;
             bool got = rig(r, [&](GameSession& s) { return s.questDialog.kind == QuestDialog::Kind::Details && s.questDialog.quest == 7 &&
+                                                           s.questDialog.portraitGuid != 0 && s.questDialog.questFlags == 0x40 &&
+                                                           s.questDialog.suggestedPlayers == 2 && s.questDialog.rewardTitleId == 902 &&
+                                                           s.questDialog.rewardTalents == 3 && s.questDialog.bonusArenaPoints == 7 &&
                                                            named(s, 5405) && named(s, 1394); });
             r.draw("quest_details");
             bool panelOk = r.ui.panel(r.s) == GameUi::Panel::Quest;

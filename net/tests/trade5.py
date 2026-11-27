@@ -1,6 +1,6 @@
 """Stages 5.12-5.14 part of the fake server (--trade): faction reactions, quests and a vendor.
 
-Independent Python implementation of the vanilla 1.12.1 server side, written from vMaNGOS:
+Independent Python implementation of the WotLK 3.3.5a server side, written from TrinityCore:
   ReputationMgr::SendInitialReputations / SendState (WorldPackets::Misc::InitializeFactions, SetFactionStanding),
   QuestHandler.cpp + WorldPackets::Quest (Quest.cpp: QuestGiverStatus, QuestGiverQuestList, QuestGiverQuestDetails,
   QuestGiverRequestItems, QuestGiverOfferReward, QuestGiverQuestComplete, QuestQueryResponse, QuestUpdateAddKill,
@@ -109,7 +109,7 @@ class WorldTrade(WorldLife):
             return g
         self.willem = unit("Deputy Willem", 823, 1, 0x3, 12, 0, 3, -2)
         self.mcbride = unit("Marshal McBride", 197, 2, 0x2, 12, 0, 3, 2)
-        self.danil = unit("Brother Danil", 152, 3, 0x4005, 12, 0, -3, 0)
+        self.danil = unit("Brother Danil", 152, 3, 0x4081, 12, 0, -3, 0)
         unit("Stormwind City Guard", 68, 4, 0, 12, 0, 6, 6, 55)
         wolf = unit("Young Wolf", 299, 5, 0, 32, 0, 20, 0)
         unit("Kobold Vermin", 6, 6, 0, 32, 0, 22, 3)
@@ -212,9 +212,11 @@ class WorldTrade(WorldLife):
         self.send(0x17D, b)
     def details(self, g, qid):
         title, lvl, obj, det, kills, items, money, xp, choices = QUESTS[qid]
-        b = struct.pack("<QI", g, qid) + title.encode() + b"\0" + det.encode() + b"\0" + obj.encode() + b"\0"
-        b += struct.pack("<I", 1) + item_lines(choices) + item_lines([]) + struct.pack("<II", money, 0)
-        b += struct.pack("<I", 4) + b"".join(struct.pack("<II", 0, 0) for _ in range(4))
+        b = struct.pack("<QQI", g, g, qid) + title.encode() + b"\0" + det.encode() + b"\0" + obj.encode() + b"\0"
+        b += struct.pack("<BIIB", 0, 0x40, 2, 0) + item_lines(choices) + item_lines([])
+        b += struct.pack("<IIIfIiIIII", money, xp, 0, 0.0, 0, 0, 902, 3, 7, 0xAA)
+        b += struct.pack("<5I5i5i", *range(1, 6), *range(-10, -15, -1), *range(-20, -25, -1))
+        b += struct.pack("<i", 0)
         self.send(0x188, b)
     def set_standing(self, idx, delta):
         self.standing[idx] += delta

@@ -51,7 +51,7 @@ int main() {
         s.objects.setSelf(me);
         create(s, me, 4, true, {{UF::UNIT_HEALTH, ghost ? 1u : 100u}, {UF::UNIT_MAXHEALTH, 100}, {UF::PLAYER_FLAGS, ghost ? 0x10u : 0u}});
         create(s, healer, 3, false, {{UF::UNIT_HEALTH, 100}, {UF::UNIT_MAXHEALTH, 100}, {UF::UNIT_NPC_FLAGS, 0x20}});
-        create(s, vendor, 3, false, {{UF::UNIT_HEALTH, 100}, {UF::UNIT_MAXHEALTH, 100}, {UF::UNIT_NPC_FLAGS, 0x1 | 0x4}});
+        create(s, vendor, 3, false, {{UF::UNIT_HEALTH, 100}, {UF::UNIT_MAXHEALTH, 100}, {UF::UNIT_NPC_FLAGS, 0x1 | 0x80}});
         CHECK((s.life() == Life::Ghost) == (ghost != 0), "life %d", ghost);
         sent.clear();
         s.handle(0x17D, gossip(healer, 1), 200);

@@ -235,6 +235,7 @@ int main(int argc, char** argv) {
         const uint32_t itemsBefore = h.session.world().playerProfile().bagCount;
         const uint32_t moneyBefore = h.gs.money();
         h.gs.takeAllLoot(h.now);
+        h.gs.closeLoot(h.now);
         h.run(300);
         CHECK(h.session.world().playerProfile().bagCount >= itemsBefore, "items stored");
         CHECK(h.gs.money() >= moneyBefore, "money updated");

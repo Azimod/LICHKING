@@ -544,7 +544,6 @@ void GameSession::takeAllLoot(uint32_t nowMs) {
     if (!lootWindow.open) return;
     takeLootMoney(nowMs);
     for (size_t i = 0; i < lootWindow.items.size(); ++i) takeLoot(i, nowMs);
-    closeLoot(nowMs);
 }
 
 // ------------------------------------------------------------------ server packets
@@ -723,8 +722,8 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 s.itemId = r.u32();
                 s.count = r.u32();
                 r.u32();   // display id
-                r.u32();   // unknown
-                r.u32();   // random property
+                r.u32();   // random suffix
+                (void)r.u32();   // random property id (signed on the wire)
                 uint8_t slotType = r.u8();
                 if (!r.bad && slotType == 0) lastLoot.push_back(s);   // 0 = allowed to loot
             }
@@ -735,14 +734,17 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             lootWindow.money = gold;
             lootWindow.items = lastLoot;
             for (const LootSlot& s : lastLoot) itemInfo(s.itemId);   // names for the window
-            if (autoLoot || (!gold && lastLoot.empty())) {   // the window shows it otherwise
+            if (autoLoot) {
                 std::string t = "Loot:";
                 if (gold) t += " " + moneyText(gold);
                 for (const LootSlot& s : lastLoot) t += " item " + std::to_string(s.itemId) + " x" + std::to_string(s.count);
                 if (!gold && lastLoot.empty()) t += " nothing";
                 addLocal(t, nowMs);
+                takeAllLoot(nowMs);
+                closeLoot(nowMs);
+            } else if (!gold && lastLoot.empty()) {
+                addLocal("Loot: nothing", nowMs);
             }
-            if (autoLoot || (!gold && lastLoot.empty())) takeAllLoot(nowMs);
             return true;
         }
         case SMSG_LOOT_REMOVED: {

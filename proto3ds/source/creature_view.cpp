@@ -261,6 +261,9 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
     float dt = started_ ? (float)(int32_t)(nowMs - lastMs_) : 0.0f;
     if (dt < 0 || dt > 1000) dt = 0;
     lastMs_ = nowMs;
+    const bool moving = c.speed > 0.1f;
+    const bool airborne = (c.localPlayer ? c.localAirborne : (c.moveFlags & (kJumping | kFallingFar)) != 0) && !c.swimming;
+    const bool rising = c.localPlayer ? c.verticalSpeed > 0.0f : (c.moveFlags & kJumping) != 0;
     if (!started_) {   // the first look: no events from the past, a dead unit lies already
         started_ = true;
         firstSeenDead_ = c.dead;
@@ -270,14 +273,15 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         lastEmote_ = c.emoteMs;
         lastCastGo_ = c.castGoMs;
         lastCasting_ = c.casting;
-        wasAirborne_ = (c.moveFlags & (kJumping | kFallingFar)) != 0;
+        wasAirborne_ = airborne;
+        wasRising_ = !c.localPlayer && airborne && rising;
     }
-    const bool moving = c.speed > 0.1f;
-    const bool airborne = (c.moveFlags & (kJumping | kFallingFar)) != 0 && !c.swimming;
 
     // ---- events
     if (c.dead) {
         oneSeq_ = -1;
+        jumpStartSeq_ = -1;
+        wasRising_ = false;
         pendSwing_ = pendHit_ = pendCast_ = pendEmote_ = 0;
     } else {
         if (c.standState != lastStand_) {   // sitting down / getting up / lying down / kneeling
@@ -299,12 +303,16 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
             }
             lastCasting_ = c.casting;
         }
-        if (airborne && !wasAirborne_ && !riding) {
-            int s = findSeq(blob, {W3D_ANIM_JUMP_START});
-            if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
+        if (airborne && rising && !wasRising_ && !riding) {
+            jumpStartSeq_ = findSeq(blob, {W3D_ANIM_JUMP_START, W3D_ANIM_JUMP});
+            if (jumpStartSeq_ >= 0) startOneShot(blob, jumpStartSeq_, kPrioTransition, nowMs);
+        } else if (c.localPlayer && airborne && !rising && wasRising_ && !riding) {
+            if (oneSeq_ == jumpStartSeq_) { oneSeq_ = -1; onePrio_ = 0; }
+            jumpStartSeq_ = -1;
         } else if (!airborne && wasAirborne_ && !riding) {
-            int s = findSeq(blob, {W3D_ANIM_JUMP_END});
+            int s = findSeq(blob, {W3D_ANIM_JUMP_END, W3D_ANIM_JUMP});
             if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
+            jumpStartSeq_ = -1;
         }
         // 6.64: smoothing under ping. An event is latched until it can play (the unit stands still, nothing of equal rank is
         // mid-swing) for up to kLatchMs, and starts as far in as it has aged (up to kCatchUpMs), so that a late packet
@@ -348,6 +356,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
     lastHit_ = c.hitMs;
     lastEmote_ = c.emoteMs;
     wasAirborne_ = airborne;
+    wasRising_ = airborne && rising;
     if (oneSeq_ >= 0 && (nowMs - oneStart_ >= oneDur_ || (moving && oneCancelOnMove_) || c.stunned)) oneSeq_ = -1;
 
     // ---- 6.93: drawing / sheathing the weapons. The reach animation is the same both ways (89 for a weapon on the back, 90 for the
@@ -386,7 +395,11 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         s = oneSeq_;
         a.loop = false;
     } else if (airborne) {
-        s = (c.moveFlags & kFallingFar) ? findSeq(blob, {W3D_ANIM_FALL, W3D_ANIM_JUMP}) : findSeq(blob, {W3D_ANIM_JUMP, W3D_ANIM_FALL});
+        if (c.localPlayer)
+            s = rising ? findSeq(blob, {W3D_ANIM_JUMP, W3D_ANIM_JUMP_START, W3D_ANIM_FALL})
+                       : findSeq(blob, {W3D_ANIM_FALL, W3D_ANIM_JUMP});
+        else
+            s = (c.moveFlags & kFallingFar) ? findSeq(blob, {W3D_ANIM_FALL, W3D_ANIM_JUMP}) : findSeq(blob, {W3D_ANIM_JUMP, W3D_ANIM_FALL});
         if (s < 0) s = moving ? moveSeq(blob, c, &a.rate) : idleSeq(blob, c);
     } else if (moving) {
         s = moveSeq(blob, c, &a.rate);

@@ -5,9 +5,10 @@
 //   CMSG_QUESTGIVER_STATUS_QUERY u64 -> SMSG_QUESTGIVER_STATUS u64, u32 DialogStatus
 //   CMSG_QUESTGIVER_HELLO u64 -> SMSG_QUESTGIVER_QUEST_LIST: u64, greeting, u32 emote delay, u32 emote, u8 n,
 //     n x {u32 id, u32 icon, u32 level, title}
-//   CMSG_QUESTGIVER_QUERY_QUEST u64 npc, u32 quest -> SMSG_QUESTGIVER_QUEST_DETAILS: u64, u32 id, title, details,
-//     objectives, u32 auto finish, u32 n choice {item, count, display}, u32 n reward {...}, u32 money, u32 spell,
-//     u32 n emotes {emote, delay}  -> CMSG_QUESTGIVER_ACCEPT_QUEST u64, u32 (the server closes the window)
+//   CMSG_QUESTGIVER_QUERY_QUEST u64 npc, u32 quest -> SMSG_QUESTGIVER_QUEST_DETAILS: u64 giver, u64 portrait,
+//     u32 id, title, details, objectives, u8 auto launch, u32 flags, u32 suggested players, u8 start cheat,
+//     choice/reward item lists, reward values, 5 reputation id/value/override triples and emotes
+//     -> CMSG_QUESTGIVER_ACCEPT_QUEST u64, u32 (the server closes the window)
 //   CMSG_QUESTGIVER_COMPLETE_QUEST u64, u32 -> SMSG_QUESTGIVER_REQUEST_ITEMS: u64, u32, title, text, u32 emote delay,
 //     u32 emote, u32 close on cancel, u32 money, u32 n {item, count, display}, 4 x u32 flags (all set = completable)
 //     (skipped by the server straight to the reward when nothing is wanted)
@@ -402,15 +403,33 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             QuestDialog d;
             d.kind = QuestDialog::Kind::Details;
             d.npc = r.u64();
+            d.portraitGuid = r.u64();
             d.quest = r.u32();
             d.title = r.cstr();
             d.text = expandText(r.cstr(), me);
             d.objectives = expandText(r.cstr(), me);
-            r.u32();   // auto finish
+            d.autoLaunched = r.u8() != 0;
+            d.questFlags = r.u32();
+            d.suggestedPlayers = r.u32();
+            d.startCheat = r.u8() != 0;
             readItems(r, d.choices, 6);
             readItems(r, d.rewards, 4);
             d.money = r.u32();
-            d.rewardSpell = r.u32();   // the emotes after it are not needed
+            d.rewardXpDifficulty = r.u32();
+            d.rewardHonor = r.u32();
+            d.rewardKillHonor = r.f32();
+            d.rewardDisplaySpell = r.u32();
+            d.rewardSpell = r.u32();
+            d.rewardTitleId = r.u32();
+            d.rewardTalents = r.u32();
+            d.bonusArenaPoints = r.u32();
+            d.rewardFactionFlags = r.u32();
+            for (uint32_t& faction : d.rewardFactionId) faction = r.u32();
+            for (int32_t& value : d.rewardFactionValue) value = static_cast<int32_t>(r.u32());
+            for (int32_t& value : d.rewardFactionOverride) value = static_cast<int32_t>(r.u32());
+            const uint32_t emotes = r.u32();
+            if (r.bad || emotes > 32 || (size_t)emotes * 8 > r.left()) return true;
+            r.skip((size_t)emotes * 8);
             if (r.bad) return true;
             if (d.quest && !d.title.empty()) questTitles_[d.quest] = d.title;
             for (const QuestItemLine& l : d.choices) itemInfo(l.item);

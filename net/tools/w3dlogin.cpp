@@ -180,6 +180,7 @@ static uint32_t lifeStep(GameSession& g, float pos[3], float& face, float dt, ui
         case 3:
             if (g.lootWindow.items.size() != 2) return 0;
             g.takeAllLoot(ms);
+            g.closeLoot(ms);
             next("take all");
             return 0;
         case 4: {
@@ -606,6 +607,7 @@ static uint32_t tradeStep(GameSession& g, float pos[3], float& face, float dt, u
             if (!g.lootWindow.open || !g.itemInfoIfKnown(11119)) return 0;
             say("CHEST LOOT: %s x%u\n", g.itemName(g.lootWindow.items[0].itemId).c_str(), g.lootWindow.items[0].count);
             g.takeAllLoot(ms);
+            g.closeLoot(ms);
             next("took the harvest");
             return 0;
         case 25: {
@@ -623,6 +625,7 @@ static uint32_t tradeStep(GameSession& g, float pos[3], float& face, float dt, u
                 if (!g.lootWindow.open || !g.itemInfoIfKnown(5503)) return 0;
                 say("CLAM LOOT: %s x%u\n", g.itemName(g.lootWindow.items[0].itemId).c_str(), g.lootWindow.items[0].count);
                 g.takeAllLoot(ms);
+                g.closeLoot(ms);
                 sub = 2;
                 return 0;
             }

@@ -51,7 +51,7 @@ PY
 
 # Stage 5.6/5.7: chat, target, melee, xp, loot against the same Python server in --fight mode:
 # the wolf is 12 yd away (NOTINRANGE first), runs round behind us after two swings (BADFACING -> turn),
-# dies (ATTACKSTOP, LOG_XPGAIN), is looted (money + item, release); say / whisper / channel / unknown player.
+# dies (ATTACKSTOP, LOG_XPGAIN), is looted (money + item, then close); say / whisper / channel / unknown player.
 PORT2=$((PORT + 10))
 rm -f "$OUT/fight.json"
 (cd "$N/tests" && timeout 60 python3 -u fake_server.py --port $PORT2 --stage5 "$OUT/fight.json" --fight > "$OUT/fight_server.log" 2>&1 &)

@@ -320,8 +320,13 @@ struct QuestItemLine { uint32_t item = 0, count = 0, displayId = 0; };
 struct QuestDialog {
     enum class Kind : uint8_t { None, List, Details, RequestItems, OfferReward };
     Kind kind = Kind::None;
-    uint64_t npc = 0;
-    uint32_t quest = 0;
+    uint64_t npc = 0, portraitGuid = 0;
+    uint32_t quest = 0, questFlags = 0, suggestedPlayers = 0, rewardXpDifficulty = 0, rewardHonor = 0;
+    uint32_t rewardDisplaySpell = 0, rewardTitleId = 0, rewardTalents = 0, bonusArenaPoints = 0, rewardFactionFlags = 0;
+    float rewardKillHonor = 0;
+    bool autoLaunched = false, startCheat = false;
+    uint32_t rewardFactionId[5] = {};
+    int32_t rewardFactionValue[5] = {}, rewardFactionOverride[5] = {};
     std::string title, text, objectives;          // List: text = greeting
     std::vector<GossipQuest> list;
     std::vector<QuestItemLine> choices, rewards, required;
@@ -720,9 +725,8 @@ public:
     HonorView honor;                                     // of the last inspected player
     uint64_t inspected = 0;
 
-    // ---- loot (stage 5.7, window stage 5.10). With autoLoot everything is taken and the window released
-    // at once (the stage-5.7 behaviour, used by w3dlogin --fight); otherwise lootWindow stays open until
-    // takeLoot / takeAllLoot / closeLoot.
+    // ---- loot (stage 5.7, window stage 5.10). Auto-loot is for the command-line client; the 3DS UI keeps
+    // lootWindow open until closeLoot is called.
     void loot(uint64_t corpse, uint32_t nowMs);        // CMSG_LOOT
     uint64_t lootOpen() const { return lootGuid_; }
     bool autoLoot = false;
@@ -732,7 +736,7 @@ public:
     void rollLoot(size_t index, uint8_t vote, uint32_t nowMs);   // CMSG_LOOT_ROLL: kRollPass / kRollNeed / kRollGreed
     void takeLoot(size_t index, uint32_t nowMs);       // index into lootWindow.items (CMSG_AUTOSTORE_LOOT_ITEM)
     void takeLootMoney(uint32_t nowMs);                // CMSG_LOOT_MONEY
-    void takeAllLoot(uint32_t nowMs);                  // money + every item, then release
+    void takeAllLoot(uint32_t nowMs);                  // money + every item; closeLoot releases the window
     void closeLoot(uint32_t nowMs);                    // CMSG_LOOT_RELEASE
     uint32_t lootedCopper = 0, lootedItems = 0;
     std::vector<LootSlot> lastLoot;

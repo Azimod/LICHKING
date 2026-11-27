@@ -27,7 +27,9 @@ struct CreatureSeen {
     float scale = 1;             // object scale (OBJECT_FIELD_SCALE_X)
     // what the unit is doing (main.cpp fills it from the session; creature_view.cpp picks the animation)
     float speed = 0;             // current ground speed, yd/s
+    float verticalSpeed = 0;     // local player: positive while rising
     uint32_t moveFlags = 0;      // w3n::MoveFlag: 0x2 backward, 0x4 / 0x8 strafe, 0x2000 jumping, 0x4000 falling far
+    bool localPlayer = false, localAirborne = false;
     bool dead = false;
     bool swimming = false;
     bool inCombat = false;       // UNIT_FLAG_IN_COMBAT: ready stance
@@ -95,7 +97,8 @@ private:
     int seq_ = -2;
     float timeMs_ = 0;
     uint32_t lastMs_ = 0;
-    bool started_ = false, wasDead_ = false, firstSeenDead_ = false, wasAirborne_ = false;
+    bool started_ = false, wasDead_ = false, firstSeenDead_ = false, wasAirborne_ = false, wasRising_ = false;
+    int jumpStartSeq_ = -1;
     uint8_t lastStand_ = 0xFF, lastCasting_ = 0;
     bool drawInit_ = false, drawn_ = false, want_ = false;   // 6.93
     uint32_t drawSwapAt_ = 0;                                  // when drawn_ follows want_ (0 = now / nothing pending)

@@ -135,7 +135,7 @@ int main() {
     Writer gossip;
     gossip.u64(0xF130000045000102ull);
     gossip.u32(77); gossip.u32(88); gossip.u32(1);
-    gossip.u32(5); gossip.u8(1); gossip.u8(1); gossip.u32(25);
+    gossip.u32(5); gossip.u8(0); gossip.u8(1); gossip.u32(25);
     gossip.cstr("Browse wares"); gossip.cstr("Spend 25 copper?");
     gossip.u32(1);
     gossip.u32(123); gossip.u32(5); gossip.u32(static_cast<uint32_t>(-2)); gossip.u32(0x40); gossip.u8(1);
@@ -146,11 +146,52 @@ int main() {
     assert(game.gossip.options[0].text == "Browse wares" && game.gossip.options[0].boxMessage == "Spend 25 copper?");
     assert(game.gossip.quests.size() == 1 && game.gossip.quests[0].level == -2 &&
            game.gossip.quests[0].flags == 0x40 && game.gossip.quests[0].repeatable);
+    game.selectGossipQuest(0, 2150);
+    {
+        Reader query(sent);
+        assert(sentOpcode == 0x186 && query.u64() == 0xF130000045000102ull && query.u32() == 123);
+        assert(!query.bad && query.left() == 0);
+    }
+    Writer details;
+    details.u64(0xF130000045000102ull);
+    details.u64(0xF130000045000104ull);
+    details.u32(123);
+    details.cstr("Quest details");
+    details.cstr("Description");
+    details.cstr("Objectives");
+    details.u8(0);
+    details.u32(0x40);
+    details.u32(2);
+    details.u8(0);
+    details.u32(0); details.u32(0);
+    details.u32(77); details.u32(120); details.u32(15); details.f32(2.5f);
+    details.u32(900); details.u32(901); details.u32(902); details.u32(3); details.u32(7); details.u32(0xAA);
+    for (uint32_t i = 1; i <= 5; ++i) details.u32(i);
+    for (int32_t i = -10; i >= -14; --i) details.u32(static_cast<uint32_t>(i));
+    for (int32_t i = -20; i >= -24; --i) details.u32(static_cast<uint32_t>(i));
+    details.u32(0);
+    assert(game.handle(0x188, details.b, 2175));
+    assert(game.questDialog.kind == QuestDialog::Kind::Details && game.questDialog.portraitGuid == 0xF130000045000104ull);
+    assert(game.questDialog.questFlags == 0x40 && game.questDialog.suggestedPlayers == 2);
+    assert(game.questDialog.money == 77 && game.questDialog.rewardXpDifficulty == 120);
+    assert(game.questDialog.rewardTitleId == 902 && game.questDialog.rewardTalents == 3 &&
+           game.questDialog.bonusArenaPoints == 7 && game.questDialog.rewardFactionFlags == 0xAA);
+    assert(game.questDialog.rewardFactionId[4] == 5 && game.questDialog.rewardFactionValue[4] == -14 &&
+           game.questDialog.rewardFactionOverride[0] == -20);
+
+    assert(game.handle(0x17D, gossip.b, 2190));
     game.selectGossip(0, 2200);
     {
         Reader select(sent);
         assert(sentOpcode == 0x17C && select.u64() == 0xF130000045000102ull);
         assert(select.u32() == 77 && select.u32() == 5 && !select.bad && select.left() == 0);
+    }
+    game.gossip.options[0].icon = 1;
+    game.selectGossip(0, 2250);
+    {
+        Reader listInventory(sent);
+        assert(sentOpcode == 0x19E && listInventory.u64() == 0xF130000045000102ull);
+        assert(!listInventory.bad && listInventory.left() == 0);
     }
 
     Writer vendor;
@@ -162,6 +203,30 @@ int main() {
     assert(game.vendor.open && game.vendor.items.size() == 1);
     assert(game.vendor.items[0].unlimited() && game.vendor.items[0].buyCount == 5 &&
            game.vendor.items[0].extendedCost == 0xAABBCCDD);
+
+    game.loot(0xF130000045000105ull, 2400);
+    {
+        Reader request(sent);
+        assert(sentOpcode == 0x15D && request.u64() == 0xF130000045000105ull && request.left() == 0);
+    }
+    Writer loot;
+    loot.u64(0xF130000045000105ull);
+    loot.u8(1);
+    loot.u32(50);
+    loot.u8(1);
+    loot.u8(3); loot.u32(2589); loot.u32(2); loot.u32(781); loot.u32(0x1234);
+    loot.u32(static_cast<uint32_t>(-2)); loot.u8(0);
+    assert(game.handle(0x160, loot.b, 2450));
+    assert(game.lootWindow.open && game.lootWindow.guid == 0xF130000045000105ull && game.lootWindow.money == 50);
+    assert(game.lootWindow.items.size() == 1 && game.lootWindow.items[0].slot == 3 &&
+           game.lootWindow.items[0].itemId == 2589 && game.lootWindow.items[0].count == 2);
+    game.takeAllLoot(2475);
+    assert(game.lootWindow.open && sentOpcode == 0x108);
+    game.closeLoot(2500);
+    {
+        Reader release(sent);
+        assert(sentOpcode == 0x15F && release.u64() == 0xF130000045000105ull && release.left() == 0);
+    }
 
     WorldObject deadUnit;
     deadUnit.type = ObjType::Unit;

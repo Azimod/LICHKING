@@ -1735,7 +1735,7 @@ void prepareCreatures(const Frustum& fr, const std::vector<CreatureInstance>& li
         if (!isFar[i]) {
             const float dx = ci.pos[0] - fr.cam[0], dy = ci.pos[1] - fr.cam[1], dz = ci.pos[2] - fr.cam[2];
             const float d2 = dx * dx + dy * dy + dz * dz;
-            const uint32_t every = !ci.guid || d2 < 22.0f * 22.0f ? 1u : d2 < 45.0f * 45.0f ? 2u : 3u;
+            const uint32_t every = !ci.guid || d2 < 25.0f * 25.0f ? 1u : d2 < 45.0f * 45.0f ? 2u : 3u;
             const uint8_t* blob = ci.disp->model->blob;
             if (every == 1) {
                 w3d_anim_pose(blob, ci.seq, ci.timeMs, ci.loop ? 1 : 0, P);

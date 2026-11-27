@@ -376,6 +376,31 @@ static void sessionSide(const char* log) {
     std::printf("  session: emote, cast at us / around, release, parry, off hand, cast at a game object\n");
 }
 
+static void localJumpPhases() {
+    std::vector<uint8_t> full = makeModel({W3D_ANIM_STAND, W3D_ANIM_JUMP_START, W3D_ANIM_JUMP,
+                                           W3D_ANIM_JUMP_END, W3D_ANIM_FALL});
+    Clock k{UnitAnimator(), full.data()};
+    CreatureSeen c;
+    c.localPlayer = true;
+    CHECK(k.id(c) == W3D_ANIM_STAND, "local player starts grounded");
+    c.localAirborne = true;
+    c.verticalSpeed = 7.9f;
+    CHECK(k.id(c) == W3D_ANIM_JUMP_START, "local rise starts JumpStart at the first frame");
+    c.verticalSpeed = 0;
+    CHECK(k.id(c) == W3D_ANIM_FALL, "local apex transitions to Fall");
+    c.localAirborne = false;
+    CHECK(k.id(c) == W3D_ANIM_JUMP_END, "local landing plays JumpLand");
+
+    std::vector<uint8_t> fallback = makeModel({W3D_ANIM_STAND, W3D_ANIM_JUMP, W3D_ANIM_JUMP_END, W3D_ANIM_FALL});
+    Clock f{UnitAnimator(), fallback.data()};
+    c.localAirborne = false;
+    c.verticalSpeed = 0;
+    CHECK(f.id(c) == W3D_ANIM_STAND, "fallback test starts grounded");
+    c.localAirborne = true;
+    c.verticalSpeed = 7.9f;
+    CHECK(f.id(c) == W3D_ANIM_JUMP, "missing JumpStart falls back to Jump");
+}
+
 // Game objects (stage 5.41): doors and chests play Open / Close when their state changes, rest in the pose of the state; corpses and
 // tilted objects get their data from the update fields.
 static void gameObjects() {
@@ -636,6 +661,7 @@ static void sheathing() {
 int main(int argc, char** argv) {
     gameObjects();
     stateMachine();
+    localJumpPhases();
     sheathing();
     pingSmoothing();
     brokenSequences();

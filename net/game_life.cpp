@@ -34,7 +34,8 @@ SMSG_SHOW_BANK = 0x1B8, SMSG_PETITION_SHOWLIST = 0x1BC, CMSG_RECLAIM_CORPSE = 0x
 };
 constexpr uint32_t kPlayerFlagGhost = 0x10;          // PLAYER_FLAGS_GHOST
 constexpr uint32_t kNpcSpiritHealer = 0x20 | 0x40;   // UNIT_NPC_FLAG_SPIRITHEALER | SPIRITGUIDE
-constexpr uint32_t kNpcGossip = 0x1, kNpcQuestGiver = 0x2, kNpcVendor = 0x4, kNpcTrainer = 0x10;
+constexpr uint32_t kNpcGossip = 0x1, kNpcQuestGiver = 0x2, kNpcTrainer = 0x10, kNpcVendor = 0x80;
+constexpr uint8_t kGossipIconVendor = 1;
 constexpr uint32_t kNpcFlightMaster = 0x8, kNpcBanker = 0x100, kNpcAuctioneer = 0x1000;   // UI stage 6
 constexpr uint32_t kGoMailbox = 19;
 constexpr float kReclaimRadius = 39.0f;              // CORPSE_RECLAIM_RADIUS
@@ -207,6 +208,10 @@ void GameSession::talkTo(uint64_t npc, uint32_t nowMs) {
 
 void GameSession::selectGossip(size_t i, uint32_t nowMs) {
     if (!gossip.open || i >= gossip.options.size()) return;
+    if (gossip.options[i].icon == kGossipIconVendor) {
+        openVendor(gossip.npc, nowMs);
+        return;
+    }
     Writer w;
     w.u64(gossip.npc);
     w.u32(gossip.menuId);

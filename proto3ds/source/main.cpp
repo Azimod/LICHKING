@@ -253,7 +253,7 @@ static bool snapToGround(const w3n::WorldObject& o, CreatureSeen& c, uint32_t no
 // their own shape (display == native display), else from the creature display (forms, ghosts).
 // The own character only when the camera is free (in walking mode the camera is its eyes).
 static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float camPos[3], bool withSelf,
-                             std::vector<CreatureSeen>& out) {
+                             std::vector<CreatureSeen>& out, bool selfAirborne = false, float selfVerticalSpeed = 0) {
     out.clear();
     struct Cand { float d2; CreatureSeen c; };
     static std::vector<Cand> cand;
@@ -263,6 +263,7 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
         if (o.type != w3n::ObjType::Unit && o.type != w3n::ObjType::Player) continue;
         CreatureSeen c;
         c.guid = guid;
+        c.localPlayer = o.self;
         c.displayId = o.displayId();
         c.look = 0;
         c.lookParts = W3dLook{};
@@ -292,6 +293,10 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
                       ? ((g.mover.info().flags & w3n::MoveFlag::MaskMoving) ? g.mover.speeds.forFlags(g.mover.info().flags) : 0.0f)
                       : o.groundSpeedAt(nowMs);
         fillUnitState(g, o, nowMs, c);   // the animation stage: everything the unit is doing
+        if (o.self) {
+            c.localAirborne = selfAirborne;
+            c.verticalSpeed = selfVerticalSpeed;
+        }
         if (!o.self && o.type == w3n::ObjType::Unit && !snapToGround(o, c, nowMs)) continue;   // 6.83
         // 6.62: ghosts (PLAYER_FLAGS_GHOST: we ourselves, or another ghost we can see) and spirit healers / guides are translucent
         if (o.type == w3n::ObjType::Player) c.ghost = o.self ? g.life() == w3n::Life::Ghost : (o.field(w3n::UF::PLAYER_FLAGS) & 0x10) != 0;
@@ -1250,6 +1255,7 @@ int main() {
     uint64_t portraitGuid[2] = {0, 0};
     Bench bench;
     u64 lastTick = svcGetSystemTick(), fpsStart = lastTick, startTick = lastTick;
+    u64 lastRealMs = osGetTime();
     u32 fpsFrames = 0;
     float fps = 0;
     double cpuMsLast = 0;
@@ -1382,11 +1388,12 @@ int main() {
     loadTransportCache();      // 7.28: where the ships were last time
     while (aptMainLoop()) {
         u64 frameStart = svcGetSystemTick();
+        const u64 realNowMs = osGetTime();
         float frameMs = (float)ticksToMs(frameStart - lastTick);
         pacer.setMode(padCfg.pace);
-        // 6.71: paced, the step is what the screen shows between frames (even movement); else the measured time
-        float dt = std::min((pacer.active() && pacer.shownMs() > 0 ? pacer.shownMs() : frameMs) / 1000.0f, 0.1f);
+        float dt = std::min((float)(realNowMs - lastRealMs) / 1000.0f, 0.1f);
         lastTick = frameStart;
+        lastRealMs = realNowMs;
         rs.timeSec = (float)ticksToMs(frameStart - startTick) / 1000.0f;
         // (perf log: the frame's marks start in perf::endFrame of the previous one, so nothing between frames is lost)
 
@@ -1517,7 +1524,7 @@ int main() {
                 charYaw = uiOut.yaw;
                 cam.yaw = uiOut.yaw;
             }
-            if (uiOut.keyboardShown) lastTick = svcGetSystemTick();   // the keyboard took seconds: no huge dt
+            if (uiOut.keyboardShown) { lastTick = svcGetSystemTick(); lastRealMs = osGetTime(); }   // the keyboard took seconds: no huge dt
             if (uiOut.configChanged) { uiWriteFileAsync(padPath, padCfg.text()); perf::setEnabled(padCfg.perfLog); }   // (6.5: in the background)
             if (uiOut.graphicsChanged) {   // the Settings tab: draw distance, world objects
                 distIdx = std::clamp(padCfg.drawDist, 0, 3);
@@ -1712,6 +1719,7 @@ int main() {
                 portal.finish();
                 eyeValid = false;
                 lastTick = svcGetSystemTick();   // no huge dt after the wait
+                lastRealMs = osGetTime();
             }
         }
         portal.update(dt);
@@ -2546,7 +2554,7 @@ int main() {
             const bool selfVisible = !walk || camDist >= 0.8f;   // free camera or third person
             g_farRange = std::max(kCreatureRange, std::min(cam.drawDist, kFarRange));   // stage 6.12
             creatureView.fadeIn = padCfg.fadeIn;
-            collectCreatures(*game, netMs, cam.pos, true, seen);   // ourselves always: the portrait needs the model
+            collectCreatures(*game, netMs, cam.pos, true, seen, airborne, plVz);   // ourselves always: the portrait needs the model
             gs0 = svcGetSystemTick();
             gameSplit[1] = ticksToMs(gs0 - gs1);
             creatureView.update(seen, netMs, creatures);
@@ -2570,22 +2578,30 @@ int main() {
             {   // the Settings tab's crowd limit: the nearest N creatures
                 static const size_t kCrowd[4] = {10, 20, 40, 1000};
                 size_t cap = kCrowd[std::clamp(padCfg.crowd, 0, 3)];
-                // stage 6.12: the cap counts the units animated on their own (within kCreatureRange); the far ones, posed
-                // together and lighter, have a cap of their own (the same, at most kMaxFar)
+                const size_t nearCap = std::min<size_t>(cap, 20);
+                // Cap fully detailed creatures to 20 within 45 yd; keep the existing medium and far rings separately limited.
                 auto d2 = [&](const CreatureInstance& c) {
                     float dx = c.pos[0] - cam.pos[0], dy = c.pos[1] - cam.pos[1];
                     return dx * dx + dy * dy;
                 };
-                const auto mid = std::stable_partition(creatures.begin(), creatures.end(), [&](const CreatureInstance& c) {
+                const auto near45 = std::stable_partition(creatures.begin(), creatures.end(), [&](const CreatureInstance& c) {
+                    return d2(c) <= 45.0f * 45.0f;
+                });
+                const auto mid = std::stable_partition(near45, creatures.end(), [&](const CreatureInstance& c) {
                     return d2(c) <= kCreatureRange * kCreatureRange;
                 });
-                size_t nNear = (size_t)(mid - creatures.begin()), nFar = creatures.size() - nNear;
+                const size_t nNear45 = (size_t)(near45 - creatures.begin());
+                const size_t nMid = (size_t)(mid - near45), nFar = (size_t)(creatures.end() - mid);
                 const size_t farCap = std::min(cap, kMaxFar);
-                if (nNear > cap || nFar > farCap) {
+                const size_t keepNear45 = std::min(nNear45, nearCap);
+                const size_t midCap = cap > keepNear45 ? cap - keepNear45 : 0;
+                if (nNear45 > nearCap || nMid > midCap || nFar > farCap) {
                     std::vector<CreatureInstance> keep;
-                    std::sort(creatures.begin(), mid, [&](const CreatureInstance& a, const CreatureInstance& b) { return d2(a) < d2(b); });
+                    std::sort(creatures.begin(), near45, [&](const CreatureInstance& a, const CreatureInstance& b) { return d2(a) < d2(b); });
+                    std::sort(near45, mid, [&](const CreatureInstance& a, const CreatureInstance& b) { return d2(a) < d2(b); });
                     std::sort(mid, creatures.end(), [&](const CreatureInstance& a, const CreatureInstance& b) { return d2(a) < d2(b); });
-                    keep.assign(creatures.begin(), creatures.begin() + (long)std::min(nNear, cap));
+                    keep.assign(creatures.begin(), creatures.begin() + (long)keepNear45);
+                    keep.insert(keep.end(), near45, near45 + (long)std::min(nMid, midCap));
                     keep.insert(keep.end(), mid, mid + (long)std::min(nFar, farCap));
                     creatures.swap(keep);
                 }
