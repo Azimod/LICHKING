@@ -107,15 +107,15 @@ int main(int argc, char** argv) {
         // objects: an NPC (display 55) and ourselves (human male, a warrior) through SMSG_UPDATE_OBJECT
         auto create = [&](uint64_t guid, uint8_t type, bool self, uint32_t display, uint32_t bytes0) {
             Writer w;
-            w.u32(1); w.u8(0);                  // one block, no transport
+            w.u32(1);                  // one WotLK block (no has-transport byte)
             w.u8(2);                            // CREATE_OBJECT
             w.packedGuid(guid);
             w.u8(type);
-            w.u8(self ? 0x71 : 0x70);           // (SELF) ALL LIVING HAS_POSITION
-            w.u32(0); w.u32(0);                 // move flags, time
+            w.u16(self ? 0x71 : 0x70);           // (SELF) ALL LIVING HAS_POSITION
+            w.u32(0); w.u16(0); w.u32(0);       // movement flags, extra flags, time
             w.f32(1); w.f32(2); w.f32(3); w.f32(0);
             w.f32(0);                           // fall time
-            for (int k = 0; k < 6; ++k) w.f32(7);
+            for (int k = 0; k < 9; ++k) w.f32(7);
             w.u32(1);                           // ALL: high guid
             std::map<int, uint32_t> fields = {{0, (uint32_t)guid}, {1, (uint32_t)(guid >> 32)}, {2, type == 4 ? 0x19u : 0x9u},
                                               {UF::UNIT_HEALTH, 100}, {UF::UNIT_MAXHEALTH, 100}, {UF::UNIT_BYTES_0, bytes0},

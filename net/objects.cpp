@@ -516,7 +516,6 @@ bool ObjectTable::parseUpdate(const uint8_t* p, size_t n, uint32_t nowMs) {
     nowMs_ = nowMs;
     Reader r(p, n);
     uint32_t count = r.u32();
-    r.u8();   // has transport
     if (r.bad || count > 4096) { stats.lastError = "bad update header"; return false; }
     {   // 7.28: packet summary for the perf log
         BlockNote s;
@@ -574,7 +573,11 @@ bool ObjectTable::parseUpdate(const uint8_t* p, size_t n, uint32_t nowMs) {
                 bn.entry = o.entry();
                 bn.display = o.displayId();
                 noteBlock(bn);
-                if (!existed) created_.push_back(g);
+                if (!existed) {
+                    created_.push_back(g);
+                    if (o.type == ObjType::Unit) stats.createdUnits++;
+                    else if (o.type == ObjType::Player) stats.createdPlayers++;
+                }
                 if (o.type == ObjType::GameObject && o.hasTransportProgress) {
                     o.transportOutOfRange = false;
                     o.restoredTransport = false;
@@ -608,6 +611,10 @@ bool ObjectTable::parseUpdate(const uint8_t* p, size_t n, uint32_t nowMs) {
                 break;
             }
         }
+    }
+    if (r.left()) {
+        stats.lastError = "trailing bytes in update packet";
+        return false;
     }
     return true;
 }

@@ -343,8 +343,8 @@ static void sessionSide(const char* log) {
         const uint64_t go = 0xF110000000000123ull;
         auto fb = [](float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; };
         Writer u;
-        u.u32(1); u.u8(0); u.u8(3); u.packedGuid(go); u.u8(5);
-        u.u8(0x40);
+        u.u32(1); u.u8(3); u.packedGuid(go); u.u8(5);
+        u.u16(0x40);
         u.f32(10); u.f32(20); u.f32(30); u.f32(0);
         u.u8(1); u.u32(1u << UF::GAMEOBJECT_TYPE_ID); u.u32(3);   // a chest
         (void)fb;

@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <map>
 #include <vector>
 
@@ -33,9 +32,9 @@ int main() {
     const uint64_t me = 0x77;
     auto create = [&](uint32_t flags) {
         Writer w;
-        w.u32(1); w.u8(0); w.u8(2); w.packedGuid(me); w.u8(4);
-        w.u8(0x71); w.u32(0); w.u32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0);
-        for (int k = 0; k < 6; ++k) w.f32(7);
+        w.u32(1); w.u8(2); w.packedGuid(me); w.u8(4);
+        w.u16(0x71); w.u32(0); w.u16(0); w.u32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0);
+        for (int k = 0; k < 9; ++k) w.f32(7);
         w.u32(1);
         values(w, {{0, (uint32_t)me}, {1, (uint32_t)(me >> 32)}, {2, 0x19u}, {UF::UNIT_HEALTH, 100},
                    {UF::UNIT_MAXHEALTH, 100}, {UF::UNIT_FLAGS, flags}});
@@ -44,6 +43,7 @@ int main() {
     auto move = [&](float sx, float dx, uint32_t dur) {
         Writer m;
         m.packedGuid(me);
+        m.u8(0);
         m.f32(sx); m.f32(0); m.f32(0);
         m.u32(1); m.u8(0); m.u32(0); m.u32(dur); m.u32(1);
         m.f32(dx); m.f32(0); m.f32(0);
@@ -66,22 +66,17 @@ int main() {
     CHECK(!s.selfServerMove(12000, p, &yaw, &taxi), "the spline is over");
     const WorldObject* self = s.objects.find(me);
     CHECK(self && !self->pathActive, "the self path is cleared");
-    // 7.20: the ack: MovementInfo (flags, time, x/y/z/o, fall time: 28 bytes here), the spline id, then the float
-    // the 1.12 client appends
+    // 7.20: the WotLK ack is a packed mover GUID, MovementInfo, and spline ID.
     Bytes ack;
     for (auto& q : out) if (q.first == 0x2C9) ack = q.second;
     CHECK(!ack.empty(), "CMSG_MOVE_SPLINE_DONE is sent");
-    if (ack.size() >= 36) {
-        float x = 0;
-        uint32_t id = 0;
-        std::memcpy(&x, &ack[8], 4);
-        std::memcpy(&id, &ack[28], 4);
-        CHECK(std::fabs(x - 20.0f) < 0.05f, "the ack carries the spline's end (%.2f)", x);
-        CHECK(id == 1, "and the spline id (%u)", id);
-        CHECK(ack.size() == 36, "movement info + id + float (%zu)", ack.size());
-    } else {
-        CHECK(false, "the ack is too short (%zu)", ack.size());
-    }
+    Reader ackReader(ack);
+    CHECK(ackReader.packedGuid() == me, "the ack identifies the mover");
+    MovementInfo ackMovement;
+    CHECK(readMovementInfo(ackReader, ackMovement), "the ack carries a valid MovementInfo");
+    CHECK(std::fabs(ackMovement.x - 20.0f) < 0.05f, "the ack carries the spline's end (%.2f)", ackMovement.x);
+    CHECK(ackReader.u32() == 1, "the ack carries the spline id");
+    CHECK(!ackReader.bad && ackReader.left() == 0, "the ack has no trailing bytes");
 
     // a taxi has the same spline but asks for the mount camera — and the client does not acknowledge it
     create(0x00100000u);

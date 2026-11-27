@@ -966,16 +966,16 @@ int main(int argc, char** argv) {
         };
         {   // the pet: a unit next to us, named by the name query, and our SUMMON field pointing at it
             Writer w;
-            w.u32(1); w.u8(0); w.u8(3); w.packedGuid(pg); w.u8(3);
-            w.u8(0x60);
-            w.u32(0); w.u32(0); w.f32(q.pos[0] + 2); w.f32(q.pos[1]); w.f32(q.pos[2]); w.f32(0); w.u32(0);
-            for (int k = 0; k < 6; ++k) w.f32(7);
+            w.u32(1); w.u8(3); w.packedGuid(pg); w.u8(3);
+            w.u16(0x60);
+            w.u32(0); w.u16(0); w.u32(0); w.f32(q.pos[0] + 2); w.f32(q.pos[1]); w.f32(q.pos[2]); w.f32(0); w.u32(0);
+            for (int k = 0; k < 9; ++k) w.f32(7);
             fieldsW(w, {{UF::UNIT_HEALTH, 300}, {UF::UNIT_MAXHEALTH, 400}, {UF::UNIT_LEVEL, 14}, {UF::UNIT_FIELD_PETNUMBER, 3},
                         {UF::UNIT_POWER1 + 2, 90}, {UF::UNIT_MAXPOWER1 + 2, 100}, {UF::UNIT_POWER1 + 4, 800000}, {UF::UNIT_MAXPOWER1 + 4, 1050000},
                         {UF::UNIT_BYTES_0, 2u << 24}, {UF::UNIT_BYTES_1, 5u << 8}, {UF::UNIT_FLAGS, 0x10}});
             q.s.handle(0x0A9, w.b, q.in.nowMs);
             Writer v;
-            v.u32(1); v.u8(0); v.u8(0); v.packedGuid(me);
+            v.u32(1); v.u8(0); v.packedGuid(me);
             fieldsW(v, {{UF::UNIT_FIELD_SUMMON, (uint32_t)pg}, {UF::UNIT_FIELD_SUMMON + 1, (uint32_t)(pg >> 32)}});
             q.s.handle(0x0A9, v.b, q.in.nowMs);
             Writer nq; nq.u32(3); nq.cstr("Fang"); nq.u32(1);

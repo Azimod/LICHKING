@@ -9,18 +9,21 @@ static int fails = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); ++fails; } } while (0)
 
 static void create(ObjectTable& ot, uint64_t guid, uint32_t type, uint32_t progress, uint32_t now) {
+    ObjectTable::GoInfo info = ot.goInfo(500) ? *ot.goInfo(500) : ObjectTable::GoInfo{};
+    info.type = type;
+    ot.setGoInfo(500, info);
     Writer w;
-    w.u32(1); w.u8(0); w.u8(3); w.packedGuid(guid); w.u8(5);
-    w.u8(0x42);   // HAS_POSITION | TRANSPORT
+    w.u32(1); w.u8(3); w.packedGuid(guid); w.u8(5);
+    w.u16(0x42);   // HAS_POSITION | TRANSPORT
     w.f32(0); w.f32(0); w.f32(5); w.f32(0); w.u32(progress);
     w.u8(1);
-    w.u32((1u << UF::OBJECT_ENTRY) | (1u << UF::GAMEOBJECT_DISPLAYID) | (1u << UF::GAMEOBJECT_TYPE_ID));
-    w.u32(500); w.u32(3031); w.u32(type);
+    w.u32((1u << UF::OBJECT_ENTRY) | (1u << UF::GAMEOBJECT_DISPLAYID));
+    w.u32(500); w.u32(3031);
     CHECK(ot.parseUpdate(w.b.data(), w.b.size(), now));
 }
 static void outOfRange(ObjectTable& ot, uint64_t guid, uint32_t now) {
     Writer w;
-    w.u32(1); w.u8(0); w.u8(4); w.u32(1); w.packedGuid(guid);
+    w.u32(1); w.u8(4); w.u32(1); w.packedGuid(guid);
     CHECK(ot.parseUpdate(w.b.data(), w.b.size(), now));
 }
 
@@ -115,6 +118,7 @@ int main() {
     mover.setTransport(ship, 1, 2, 3, 0, 10000);
     MovementInfo mi;
     Reader rd(mover.queue().back().data.data(), mover.queue().back().data.size());
+    CHECK(rd.packedGuid() == 0);
     CHECK(readMovementInfo(rd, mi) && mi.transportGuid == ship);
     outOfRange(next, ship, 11000);
     CHECK(next.find(ship) && next.find(ship)->restoredTransport);

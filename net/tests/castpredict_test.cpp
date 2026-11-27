@@ -15,9 +15,9 @@ int main() {
     const uint64_t me = 0x77;
     {
         Writer w;
-        w.u32(1); w.u8(0); w.u8(2); w.packedGuid(me); w.u8(4);
-        w.u8(0x71); w.u32(0); w.u32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0);
-        for (int k = 0; k < 6; ++k) w.f32(7);
+        w.u32(1); w.u8(2); w.packedGuid(me); w.u8(4);
+        w.u16(0x71); w.u32(0); w.u16(0); w.u32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0);
+        for (int k = 0; k < 9; ++k) w.f32(7);
         w.u32(1); w.u8(1); w.u32(0xF);
         w.u32((uint32_t)me); w.u32(0); w.u32(0x19u); w.u32(0);
         s.handle(0x0A9, w.b, 1);

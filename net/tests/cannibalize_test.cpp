@@ -29,9 +29,9 @@ int main() {
     };
     auto create = [&](uint64_t guid, uint8_t type, bool self, float x, std::map<uint16_t, uint32_t> f) {
         Writer w;
-        w.u32(1); w.u8(0); w.u8(2); w.packedGuid(guid); w.u8(type);
-        w.u8(self ? 0x71 : 0x70); w.u32(0); w.u32(0); w.f32(x); w.f32(0); w.f32(0); w.f32(0); w.f32(0);
-        for (int k = 0; k < 6; ++k) w.f32(7);
+        w.u32(1); w.u8(2); w.packedGuid(guid); w.u8(type);
+        w.u16(self ? 0x71 : 0x70); w.u32(0); w.u16(0); w.u32(0); w.f32(x); w.f32(0); w.f32(0); w.f32(0); w.f32(0);
+        for (int k = 0; k < 9; ++k) w.f32(7);
         w.u32(1);
         f[0] = (uint32_t)guid; f[1] = (uint32_t)(guid >> 32); f[2] = type == 4 ? 0x19u : 0x9u;
         values(w, f);

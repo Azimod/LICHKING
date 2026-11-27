@@ -106,7 +106,7 @@ def out_of_range(guids):
     return b"\x04" + struct.pack("<I", len(guids)) + b"".join(packguid(g) for g in guids)
 
 def update_packet(blocks):
-    return struct.pack("<IB", len(blocks), 0) + b"".join(blocks)
+    return struct.pack("<I", len(blocks)) + b"".join(blocks)
 
 def unit_fields(guid, entry, level, hp, display):
     return {0: guid & 0xFFFFFFFF, 1: guid >> 32, 2: 0x9, 3: entry, 4: 1.0, 23: 0x01010000,

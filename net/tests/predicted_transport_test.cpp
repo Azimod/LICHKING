@@ -63,10 +63,10 @@ int main() {
     // Now the server's own create block for the same transport: the guess goes, the real object stays.
     {
         Writer w;
-        w.u32(1); w.u8(0);
+        w.u32(1);
         w.u8(3);   // CREATE2
         w.packedGuid(0x1F10000000000001ull); w.u8(5);
-        w.u8(0x40 | 0x02);   // HAS_POSITION | TRANSPORT
+        w.u16(0x40 | 0x02);   // HAS_POSITION | TRANSPORT
         w.f32(0); w.f32(0); w.f32(5); w.f32(0);
         w.u32(30000);
         fields(w, {{3, 500}, {8, 3015}});

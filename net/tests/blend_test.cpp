@@ -17,19 +17,20 @@ static const uint64_t kG = 0xF130000000000061ull;
 
 static Bytes create(float x) {
     Writer w;
-    w.u32(1); w.u8(0);
+    w.u32(1);
     w.u8(2); w.packedGuid(kG); w.u8(3);
-    w.u8(0x20 | 0x10);
-    w.u32(0); w.u32(1000);
+    w.u16(0x20 | 0x10);
+    w.u32(0); w.u16(0); w.u32(1000);
     w.f32(x); w.f32(0); w.f32(0); w.f32(1.0f);
     w.u32(0);
-    for (int i = 0; i < 6; ++i) w.f32(i == 1 ? 7.0f : 2.5f);
+    for (int i = 0; i < 9; ++i) w.f32(i == 1 ? 7.0f : 2.5f);
     w.u32(0); w.u8(0);
     return w.b;
 }
 static Bytes move(float sx, float dx, uint32_t dur) {
     Writer m;
     m.packedGuid(kG);
+    m.u8(0);
     m.f32(sx); m.f32(0); m.f32(0);
     m.u32(1); m.u8(0); m.u32(0); m.u32(dur); m.u32(1);
     m.f32(dx); m.f32(0); m.f32(0);
@@ -61,7 +62,7 @@ int main() {
     u->positionAt(4000, p);
     CHECK(std::fabs(p[0] - 80.0f) < 0.05f, "a big difference is taken at once (%.2f)", p[0]);
     // a stop where the server says
-    t.handle(ObjOp::SMSG_MONSTER_MOVE, [] { Writer m; m.packedGuid(kG); m.f32(84); m.f32(0); m.f32(0); m.u32(2); m.u8(1); return m.b; }(), 4300);
+    t.handle(ObjOp::SMSG_MONSTER_MOVE, [] { Writer m; m.packedGuid(kG); m.u8(0); m.f32(84); m.f32(0); m.f32(0); m.u32(2); m.u8(1); return m.b; }(), 4300);
     u = t.find(kG);
     u->positionAt(4300, p);
     CHECK(u->pathActive == false && std::fabs(p[0] - (80.0f + 8.0f * 0.3f)) < 0.2f, "a stop keeps the drawn place for now (%.2f)", p[0]);

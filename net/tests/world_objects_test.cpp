@@ -14,7 +14,7 @@ static int fails = 0;
 static uint32_t fbits(float f) { uint32_t u; std::memcpy(&u, &f, 4); return u; }
 
 static void fields(Writer& w, std::initializer_list<std::pair<int, uint32_t>> f) {
-    uint32_t mask[8] = {};
+    uint32_t mask[16] = {};
     int top = 0;
     for (auto& p : f) { mask[p.first / 32] |= 1u << (p.first % 32); top = std::max(top, p.first / 32 + 1); }
     w.u8((uint8_t)top);
@@ -27,7 +27,7 @@ static void fields(Writer& w, std::initializer_list<std::pair<int, uint32_t>> f)
 static bool createGo(ObjectTable& ot, uint64_t guid, uint16_t updFlags, const float pos[4], bool transport, uint32_t progress,
                      std::initializer_list<std::pair<int, uint32_t>> f, uint32_t nowMs) {
     Writer w;
-    w.u32(1); w.u8(0);
+    w.u32(1);
     w.u8(3);   // CREATE2
     w.packedGuid(guid); w.u8(5);
     w.u16(updFlags);
@@ -39,7 +39,7 @@ static bool createGo(ObjectTable& ot, uint64_t guid, uint16_t updFlags, const fl
 
 static bool valuesBlock(ObjectTable& ot, uint64_t guid, std::initializer_list<std::pair<int, uint32_t>> f, uint32_t nowMs) {
     Writer w;
-    w.u32(1); w.u8(0);
+    w.u32(1);
     w.u8(0);   // VALUES
     w.packedGuid(guid);
     fields(w, f);
@@ -47,10 +47,19 @@ static bool valuesBlock(ObjectTable& ot, uint64_t guid, std::initializer_list<st
 }
 
 static Bytes compressedUpdate(const Bytes& body) {
-    const uint16_t size = (uint16_t)body.size();
-    const uint16_t inverse = (uint16_t)~size;
-    Bytes zlib = {0x78, 0x01, 0x01, (uint8_t)size, (uint8_t)(size >> 8), (uint8_t)inverse, (uint8_t)(inverse >> 8)};
-    zlib.insert(zlib.end(), body.begin(), body.end());
+    Bytes zlib = {0x78, 0x01};
+    for (size_t offset = 0; offset < body.size();) {
+        const uint16_t size = (uint16_t)std::min<size_t>(body.size() - offset, 65535);
+        const uint16_t inverse = (uint16_t)~size;
+        const bool final = offset + size == body.size();
+        zlib.push_back(final ? 0x01 : 0x00);
+        zlib.push_back((uint8_t)size);
+        zlib.push_back((uint8_t)(size >> 8));
+        zlib.push_back((uint8_t)inverse);
+        zlib.push_back((uint8_t)(inverse >> 8));
+        zlib.insert(zlib.end(), body.begin() + (long)offset, body.begin() + (long)(offset + size));
+        offset += size;
+    }
     const uint32_t checksum = adler32(body.data(), body.size());
     zlib.push_back((uint8_t)(checksum >> 24));
     zlib.push_back((uint8_t)(checksum >> 16));
@@ -68,7 +77,7 @@ int main() {
         ObjectTable ot;
         const uint64_t target = 0xF130000000000123ull, unit = 0xF130000000000456ull;
         Writer w;
-        w.u32(1); w.u8(0);
+        w.u32(1);
         w.u8(3);  // CREATE2
         w.packedGuid(unit); w.u8(3);  // unit
         w.u16(0x0020 | 0x0040 | 0x0008 | 0x0010 | 0x0004 | 0x0080 | 0x0400);
@@ -91,19 +100,44 @@ int main() {
         CHECK(o && o->mv.flags == MoveFlag::Swimming && o->mv.time == 1234);
         CHECK(o && o->mv.x == 11 && o->mv.y == 22 && o->mv.z == 33 && o->meleeVictim == target);
         CHECK(o && o->speeds.walk == 0.5f && o->speeds.pitch == 8.5f);
+        CHECK(ot.stats.createdUnits == 1 && ot.stats.createdPlayers == 0);
 
         Writer values;
-        values.u32(1); values.u8(0); values.u8(0); values.packedGuid(unit);
+        values.u32(1); values.u8(0); values.packedGuid(unit);
         fields(values, {{24, 70}});
         const Bytes compressed = compressedUpdate(values.b);
         CHECK(ot.handle(ObjOp::SMSG_COMPRESSED_UPDATE_OBJECT, compressed, 501));
         CHECK(ot.find(unit) && ot.find(unit)->health() == 70 && ot.stats.compressedPackets == 1);
+        CHECK(ot.stats.blocks[0] == 1);
+
+        ot.setSelf(0x0000000000000101ull);
+        Writer player;
+        player.u32(1); player.u8(3); player.packedGuid(ot.self()); player.u8(4);
+        player.u16(0x0001 | 0x0040);
+        player.f32(1); player.f32(2); player.f32(3); player.f32(0.5f);
+        fields(player, {{151, 0x1234}, {152, 3}, {153, 0x01020304}, {154, 0x05060708}, {283, 6948}});
+        CHECK(ot.parseUpdate(player.b.data(), player.b.size(), 502));
+        const WorldObject* me = ot.find(ot.self());
+        CHECK(me && me->type == ObjType::Player && me->self && me->hasPos);
+        CHECK(me && me->field(UF::PLAYER_GUILDID) == 0x1234 && me->field(UF::PLAYER_GUILDRANK) == 3);
+        CHECK(me && me->field(UF::PLAYER_BYTES) == 0x01020304 && me->field(UF::PLAYER_BYTES_2) == 0x05060708);
+        CHECK(me && me->field(UF::PLAYER_VISIBLE_ITEM_1_0) == 6948);
+        CHECK(ot.stats.createdPlayers == 1);
+
+        Writer large;
+        large.u32(1); large.u8(4); large.u32(7281);
+        for (int i = 0; i < 7281; ++i) large.packedGuid(0x0102030405060708ull);
+        CHECK(large.b.size() > 64u * 1024u);
+        const Bytes compressedLarge = compressedUpdate(large.b);
+        CHECK(ot.handle(ObjOp::SMSG_COMPRESSED_UPDATE_OBJECT, compressedLarge, 503));
+        CHECK(ot.stats.compressedPackets == 2 && ot.stats.blocks[4] == 1);
+        CHECK(ot.stats.inflatedOut == values.b.size() + large.b.size());
 
         // TrinityCore game objects combine stationary, position, low-GUID and rotation flags;
         // UPDATEFLAG_POSITION takes precedence over stationary position.
         const uint64_t go = 0xF110000000000789ull;
         Writer gw;
-        gw.u32(1); gw.u8(0);
+        gw.u32(1);
         gw.u8(3); gw.packedGuid(go); gw.u8(5);
         gw.u16(0x0040 | 0x0010 | 0x0100 | 0x0200);
         gw.packedGuid(0);
@@ -113,15 +147,15 @@ int main() {
         gw.u32(0x789);                    // UPDATEFLAG_LOWGUID
         gw.u64(0x0102030405060708ull);    // UPDATEFLAG_ROTATION
         fields(gw, {{3, 987}, {8, 321}});
-        CHECK(ot.parseUpdate(gw.b.data(), gw.b.size(), 502));
+        CHECK(ot.parseUpdate(gw.b.data(), gw.b.size(), 504));
         o = ot.find(go);
         CHECK(o && o->type == ObjType::GameObject && o->hasPos);
         CHECK(o && o->entry() == 987 && o->displayId() == 321);
         CHECK(o && o->mv.x == 4 && o->mv.y == 5 && o->mv.z == 6 && o->mv.o == 0.75f);
 
         Writer gone;
-        gone.u32(1); gone.u8(0); gone.u8(4); gone.u32(1); gone.packedGuid(unit);
-        CHECK(ot.parseUpdate(gone.b.data(), gone.b.size(), 503));
+        gone.u32(1); gone.u8(4); gone.u32(1); gone.packedGuid(unit);
+        CHECK(ot.parseUpdate(gone.b.data(), gone.b.size(), 505));
         CHECK(!ot.find(unit) && ot.find(go));
     }
 
@@ -184,7 +218,7 @@ int main() {
         const uint64_t pl = 77;
         {
             Writer w;
-            w.u32(1); w.u8(0);
+            w.u32(1);
             w.u8(3);
             w.packedGuid(pl); w.u8(4);
             w.u16(0x20);
@@ -265,7 +299,7 @@ int main() {
         const uint64_t dyn = 0x2000000000000005ull;
         {   // a Blizzard-like area: HAS_POSITION, fields caster, spell, radius
             Writer w;
-            w.u32(1); w.u8(0);
+            w.u32(1);
             w.u8(3);
             w.packedGuid(dyn); w.u8(6);
             w.u16(0x40);
@@ -281,7 +315,7 @@ int main() {
         const uint64_t cor = 0x3000000000000006ull;
         {
             Writer w;
-            w.u32(1); w.u8(0);
+            w.u32(1);
             w.u8(3);
             w.packedGuid(cor); w.u8(7);
             w.u16(0x40);
@@ -297,7 +331,7 @@ int main() {
         CHECK(c && (c->field(UF::CORPSE_FIELD_ITEM) & 0xFFFFFF) == 1234 && (c->field(UF::CORPSE_FIELD_ITEM) >> 24) == 7);
         // gone with an out-of-range block
         Writer w;
-        w.u32(1); w.u8(0);
+        w.u32(1);
         w.u8(4); w.u32(1); w.packedGuid(dyn);
         CHECK(ot.parseUpdate(w.b.data(), w.b.size(), 200));
         CHECK(!ot.find(dyn) && ot.find(cor));

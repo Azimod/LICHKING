@@ -17,13 +17,13 @@ int main() {
     const uint64_t me = 0x77, peon = 0xF130000027AC0001ull, chest = 0xF110000001230001ull;
     auto create = [&](uint64_t guid, uint8_t type, bool self, uint32_t entry) {
         Writer w;
-        w.u32(1); w.u8(0); w.u8(2); w.packedGuid(guid); w.u8(type);
+        w.u32(1); w.u8(2); w.packedGuid(guid); w.u8(type);
         if (type == 4 || type == 3) {
-            w.u8(self ? 0x71 : 0x70); w.u32(0); w.u32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0);
-            for (int k = 0; k < 6; ++k) w.f32(7);
+            w.u16(self ? 0x71 : 0x70); w.u32(0); w.u16(0); w.u32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0);
+            for (int k = 0; k < 9; ++k) w.f32(7);
             w.u32(1);
         } else {
-            w.u8(0x10); w.u32(1);
+            w.u16(0x10); w.u32(1);
         }
         w.u8(1);
         w.u32(0xF);
@@ -99,8 +99,8 @@ int main() {
             for (auto& kv : f) mask[kv.first / 32] |= 1u << (kv.first % 32);
             std::sort(f.begin(), f.end());
             Writer w;
-            w.u32(1); w.u8(0); w.u8(2); w.packedGuid(guid); w.u8(5);
-            w.u8(0x40); w.f32(x); w.f32(0); w.f32(0); w.f32(0);   // HAS_POSITION
+            w.u32(1); w.u8(2); w.packedGuid(guid); w.u8(5);
+            w.u16(0x40); w.f32(x); w.f32(0); w.f32(0); w.f32(0);   // HAS_POSITION
             w.u8((uint8_t)blocks);
             for (uint32_t m : mask) w.u32(m);
             for (auto& kv : f) w.u32(kv.second);
@@ -143,8 +143,8 @@ int main() {
             for (auto& kv : f) mask[kv.first / 32] |= 1u << (kv.first % 32);
             std::sort(f.begin(), f.end());
             Writer w;
-            w.u32(1); w.u8(0); w.u8(2); w.packedGuid(guid); w.u8(5);
-            w.u8(0x40); w.f32(x); w.f32(0); w.f32(0); w.f32(0);
+            w.u32(1); w.u8(2); w.packedGuid(guid); w.u8(5);
+            w.u16(0x40); w.f32(x); w.f32(0); w.f32(0); w.f32(0);
             w.u8((uint8_t)blocks);
             for (uint32_t m : mask) w.u32(m);
             for (auto& kv : f) w.u32(kv.second);
@@ -216,8 +216,8 @@ int main() {
         auto setF = [](WorldObject* o, uint16_t f, uint32_t v) { if (o->fields.size() <= f) o->fields.resize(f + 1u, 0); o->fields[f] = v; };
         auto itemObj = [&](uint64_t guid, uint32_t entry) {
             Writer w;
-            w.u32(1); w.u8(0); w.u8(2); w.packedGuid(guid); w.u8(1);
-            w.u8(0x10); w.u32(1);
+            w.u32(1); w.u8(2); w.packedGuid(guid); w.u8(1);
+            w.u16(0x10); w.u32(1);
             w.u8(1); w.u32(0xF);
             w.u32((uint32_t)guid); w.u32((uint32_t)(guid >> 32)); w.u32(0x3u); w.u32(entry);
             s.handle(0x0A9, w.b, 1);

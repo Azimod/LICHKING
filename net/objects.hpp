@@ -37,7 +37,8 @@ enum : uint16_t {
     UNIT_BOUNDINGRADIUS = 65, UNIT_COMBATREACH = 66, UNIT_DISPLAYID = 67, UNIT_NATIVEDISPLAYID = 68,
     UNIT_MOUNTDISPLAYID = 69, UNIT_BYTES_1 = 74, UNIT_FIELD_PETNUMBER = 75, UNIT_DYNAMIC_FLAGS = 79,
     UNIT_NPC_FLAGS = 82, UNIT_NPC_EMOTESTATE = 83, UNIT_END = 148,
-    PLAYER_FLAGS = 150, PLAYER_BYTES = 153, PLAYER_BYTES_2 = 154,
+    PLAYER_FLAGS = 150, PLAYER_GUILDID = 151, PLAYER_GUILDRANK = 152,
+    PLAYER_BYTES = 153, PLAYER_BYTES_2 = 154,
     PLAYER_VISIBLE_ITEM_1_0 = 283, PLAYER_VISIBLE_ITEM_STRIDE = 2,
     PLAYER_FIELD_INV_SLOT_HEAD = 324,
     PLAYER_XP = 634, PLAYER_NEXT_LEVEL_XP = 635, PLAYER_SKILL_INFO_1_1 = 636,
@@ -172,6 +173,7 @@ struct WorldObject {
 
 struct ObjectStats {
     uint32_t updatePackets = 0, compressedPackets = 0, failedPackets = 0;
+    uint32_t createdUnits = 0, createdPlayers = 0;
     uint32_t blocks[6] = {0, 0, 0, 0, 0, 0};   // VALUES, MOVEMENT, CREATE, CREATE2, OUT_OF_RANGE, NEAR
     uint32_t destroys = 0, monsterMoves = 0, monsterMoveFails = 0, compressedMoves = 0, playerMoves = 0;
     uint32_t turtleFallbacks = 0, turtleCompressedMoves = 0;   // 6.58: blocks read with 1.12's layout after Turtle's failed; zlib monster moves

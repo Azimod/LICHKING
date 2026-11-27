@@ -8,16 +8,16 @@ static int fails = 0;
 static constexpr uint64_t ship = 0x1FC0000000028407ull;
 
 static void serverDecode(const Bytes& bytes, float tx, float ty, float tz) {
-    CHECK(bytes.size() == 52);   // flags/time/world=24, full GUID=8, local=16, fallTime=4
     Reader r(bytes);
+    CHECK(r.packedGuid() == 0);
     CHECK(r.u32() & MoveFlag::OnTransport);
-    r.u32();
+    r.u16(); r.u32();
     r.f32(); r.f32(); r.f32(); r.f32();
-    CHECK(r.u64() == ship);     // server MovementInfo::Read: ObjectGuid, NOT ReadAsPacked()
+    CHECK(r.packedGuid() == ship);
     CHECK(std::fabs(r.f32() - tx) < 0.001f);
     CHECK(std::fabs(r.f32() - ty) < 0.001f);
     CHECK(std::fabs(r.f32() - tz) < 0.001f);
-    r.f32(); r.u32();
+    r.f32(); r.u32(); r.u8(); r.u32();
     CHECK(!r.bad && r.left() == 0);
 }
 int main() {
@@ -37,18 +37,20 @@ int main() {
     CHECK(!m.queue().empty());
     if (!m.queue().empty()) serverDecode(m.queue().back().data, 2, -7, -17.9f);
 
-    // A Vanilla server's relayed movement carries a packed MOVER prefix, but a FULL transport GUID inside.
+    // Relayed movement carries a packed MOVER prefix and a packed transport GUID.
     Writer relay;
     relay.packedGuid(77);
-    relay.u32(MoveFlag::OnTransport); relay.u32(2000);
-    relay.f32(1318); relay.f32(-4658); relay.f32(54); relay.f32(1);
-    relay.u64(ship);
-    relay.f32(-5); relay.f32(0.5f); relay.f32(-17.9f); relay.f32(0.25f);
-    relay.u32(0);
+    MovementInfo relayed;
+    relayed.flags = MoveFlag::OnTransport;
+    relayed.time = 2000;
+    relayed.x = 1318; relayed.y = -4658; relayed.z = 54; relayed.o = 1;
+    relayed.transportGuid = ship;
+    relayed.tx = -5; relayed.ty = 0.5f; relayed.tz = -17.9f; relayed.to = 0.25f;
+    writeMovementInfo(relay, relayed);
     ObjectTable objects;
     Writer create;
-    create.u32(1); create.u8(0); create.u8(3); create.packedGuid(77); create.u8(4);
-    create.u8(0x40); create.f32(0); create.f32(0); create.f32(0); create.f32(0); create.u8(0);
+    create.u32(1); create.u8(3); create.packedGuid(77); create.u8(4);
+    create.u16(0x40); create.f32(0); create.f32(0); create.f32(0); create.f32(0); create.u8(0);
     CHECK(objects.parseUpdate(create.b.data(), create.b.size(), 1000));
     CHECK(objects.handle(MoveOp::Heartbeat, relay.b, 2000));
     const auto* passenger = objects.find(77);

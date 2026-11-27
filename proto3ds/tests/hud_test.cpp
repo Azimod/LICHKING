@@ -54,16 +54,16 @@ int main(int argc, char** argv) {
         const uint64_t me = s.objects.self(), pg = 0xF130000000000555ull;
         const MovementInfo& m1 = s.mover.info();
         Writer w;
-        w.u32(1); w.u8(0); w.u8(3); w.packedGuid(pg); w.u8(3);
-        w.u8(0x60);
-        w.u32(0); w.u32(0); w.f32(m1.x + 3); w.f32(m1.y); w.f32(m1.z); w.f32(0); w.u32(0);
-        for (int k = 0; k < 6; ++k) w.f32(7);
+        w.u32(1); w.u8(3); w.packedGuid(pg); w.u8(3);
+        w.u16(0x60);
+        w.u32(0); w.u16(0); w.u32(0); w.f32(m1.x + 3); w.f32(m1.y); w.f32(m1.z); w.f32(0); w.u32(0);
+        for (int k = 0; k < 9; ++k) w.f32(7);
         fieldsW(w, {{UF::UNIT_HEALTH, 300}, {UF::UNIT_MAXHEALTH, 400}, {UF::UNIT_LEVEL, 14}, {UF::UNIT_FIELD_PETNUMBER, 3},
                     {UF::UNIT_POWER1 + 2, 90}, {UF::UNIT_MAXPOWER1 + 2, 100}, {UF::UNIT_POWER1 + 4, 800000}, {UF::UNIT_MAXPOWER1 + 4, 1050000},
                     {UF::UNIT_BYTES_0, 2u << 24}, {UF::UNIT_BYTES_1, 5u << 8}});
         s.handle(0x0A9, w.b, last);
         Writer v;
-        v.u32(1); v.u8(0); v.u8(0); v.packedGuid(me);
+        v.u32(1); v.u8(0); v.packedGuid(me);
         fieldsW(v, {{UF::UNIT_FIELD_SUMMON, (uint32_t)pg}, {UF::UNIT_FIELD_SUMMON + 1, (uint32_t)(pg >> 32)}});
         s.handle(0x0A9, v.b, last);
         Writer nq; nq.u32(3); nq.cstr("Fang"); nq.u32(1);

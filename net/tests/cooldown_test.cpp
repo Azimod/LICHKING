@@ -16,13 +16,13 @@ int main() {
     // ourselves (SELF) and a potion item object of entry 118
     auto create = [&](uint64_t guid, uint8_t type, bool self, uint32_t entry) {
         Writer w;
-        w.u32(1); w.u8(0); w.u8(2); w.packedGuid(guid); w.u8(type);
+        w.u32(1); w.u8(2); w.packedGuid(guid); w.u8(type);
         if (type == 4) {
-            w.u8(self ? 0x71 : 0x70); w.u32(0); w.u32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0);
-            for (int k = 0; k < 6; ++k) w.f32(7);
+            w.u16(self ? 0x71 : 0x70); w.u32(0); w.u16(0); w.u32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0);
+            for (int k = 0; k < 9; ++k) w.f32(7);
             w.u32(1);
         } else {
-            w.u8(0x10); w.u32(1);
+            w.u16(0x10); w.u32(1);
         }
         w.u8(1);
         w.u32(0xF);

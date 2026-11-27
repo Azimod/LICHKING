@@ -46,10 +46,10 @@ int main() {
     const uint64_t ship = 0x1F10000000000001ull, pl = 77;
     {   // ship: HAS_POSITION | TRANSPORT, progress 20000 ms
         Writer w;
-        w.u32(1); w.u8(0);
+        w.u32(1);
         w.u8(3);   // CREATE2
         w.packedGuid(ship); w.u8(5);
-        w.u8(0x40 | 0x02);
+        w.u16(0x40 | 0x02);
         w.f32(0); w.f32(0); w.f32(5); w.f32(0);
         w.u32(20000);
         fields(w, {{3, 500}, {8, 3015}});
@@ -57,15 +57,18 @@ int main() {
     }
     {   // a player on it at offset (2, 1, 6.5)
         Writer w;
-        w.u32(1); w.u8(0);
+        w.u32(1);
         w.u8(3);
         w.packedGuid(pl); w.u8(4);
-        w.u8(0x20);
-        w.u32(MoveFlag::OnTransport); w.u32(5000);
-        w.f32(9999); w.f32(9999); w.f32(9999); w.f32(0);
-        w.u64(ship); w.f32(2); w.f32(1); w.f32(6.5f); w.f32(0.5f);
-        w.u32(0);
-        for (int i = 0; i < 6; ++i) w.f32(7.0f);
+        w.u16(0x20);
+        MovementInfo passenger;
+        passenger.flags = MoveFlag::OnTransport;
+        passenger.time = 5000;
+        passenger.x = passenger.y = passenger.z = 9999;
+        passenger.transportGuid = ship;
+        passenger.tx = 2; passenger.ty = 1; passenger.tz = 6.5f; passenger.to = 0.5f;
+        writeMovementInfo(w, passenger);
+        for (int i = 0; i < 9; ++i) w.f32(7.0f);
         fields(w, {{3, 0}});
         CHECK(ot.parseUpdate(w.b.data(), w.b.size(), 1000));
     }
@@ -106,6 +109,7 @@ int main() {
         CHECK(m.onTransport() && m.queue().size() == 1);
         MovementInfo mi;
         Reader rd(m.queue()[0].data.data(), m.queue()[0].data.size());
+        CHECK(rd.packedGuid() == 0);
         CHECK(readMovementInfo(rd, mi) && (mi.flags & MoveFlag::OnTransport) && mi.transportGuid == ship);
         CHECK(std::fabs(mi.tx - 2.0f) < 1e-4f && std::fabs(mi.ty + 1.0f) < 1e-4f && std::fabs(mi.tz - 6.5f) < 1e-4f);
         m.queue().clear();

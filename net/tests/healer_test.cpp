@@ -24,10 +24,10 @@ static void fields(Writer& w, std::initializer_list<std::pair<int, uint32_t>> f)
 
 static void create(GameSession& s, uint64_t guid, uint8_t type, bool self, std::initializer_list<std::pair<int, uint32_t>> f) {
     Writer w;
-    w.u32(1); w.u8(0); w.u8(3); w.packedGuid(guid); w.u8(type);
-    w.u8(self ? 0x61 : 0x60);
-    w.u32(0); w.u32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0); w.u32(0);
-    for (int k = 0; k < 6; ++k) w.f32(7);
+    w.u32(1); w.u8(3); w.packedGuid(guid); w.u8(type);
+    w.u16(self ? 0x61 : 0x60);
+    w.u32(0); w.u16(0); w.u32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0); w.u32(0);
+    for (int k = 0; k < 9; ++k) w.f32(7);
     fields(w, f);
     s.handle(0x0A9, w.b, 100);
 }
