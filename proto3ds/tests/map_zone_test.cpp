@@ -30,6 +30,14 @@ int main() {
     CHECK(w3dUiPickZoneMap(maps, n, 0, EPL, 100000, 100000) == 1, "the zone wins even for a point outside (the arrow is simply not drawn)");
     CHECK(w3dUiPickZoneMap(maps, n, 0, 0, 100000, 100000) == -1, "outside every zone: none (the continent)");
     CHECK(w3dUiPickZoneMap(maps, n, 0, CONT, 100000, 100000) == -1, "zone 0 / continent id never picks the continent entry as a zone");
+    CHECK(w3dUiWorldContinentAt(0.10f, 0.95f) == 0, "world footer: Eastern Kingdoms");
+    CHECK(w3dUiWorldContinentAt(0.35f, 0.95f) == 1, "world footer: Kalimdor");
+    CHECK(w3dUiWorldContinentAt(0.60f, 0.95f) == 530, "world footer: Outland");
+    CHECK(w3dUiWorldContinentAt(0.85f, 0.95f) == 571, "world footer: Northrend");
+    CHECK(w3dUiWorldContinentAt(0.25f, 0.95f) == 1 && w3dUiWorldContinentAt(0.50f, 0.95f) == 530 &&
+          w3dUiWorldContinentAt(0.75f, 0.95f) == 571, "world footer boundaries match rendered tabs");
+    CHECK(w3dUiWorldContinentAt(1.0f, 0.95f) == 571, "world footer right edge: Northrend");
+    CHECK(w3dUiWorldContinentAt(0.60f, 0.50f) == 0xFFFFFFFFu, "outside world footer: no continent");
     std::printf("map_zone_test: %d checks, %d failed\n", g_ok + g_fail, g_fail);
     return g_fail != 0;
 }

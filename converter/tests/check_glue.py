@@ -23,6 +23,7 @@ for sid, (off, size) in glue.items():
     if sid == 1:
         check(flags & 1 and all(abs(a - e) < 1e-3 for a, e in zip(stand, exp["stand"])), f"scene 1: stand {stand}")
     else:
+        check(all(abs(a - e) < 1e-3 for a, e in zip(cam, exp["main_menu_cam"])), f"scene 0: Northrend camera {cam}")
         check(flags & 1 and all(abs(a - e) < 1e-3 for a, e in zip(stand, cam[3:6])), f"scene 0: no mark, stand = target {stand}")
     check(radius > 200 if sid == 1 else radius > 1, f"scene {sid}: radius {radius:.1f}")
 lines = txt.splitlines()

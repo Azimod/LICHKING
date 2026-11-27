@@ -1156,20 +1156,4 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         if (fd[0]) l.text(x0 + fw + pw, y, fd, kGrey);
     }
 
-    {
-        const w3n::ObjectStats& stats = g.objects.stats;
-        uint32_t blocks = 0;
-        for (uint32_t count : stats.blocks) blocks += count;
-        char status[64];
-        snprintf(status, sizeof status, "Upd: blk=%lu U=%lu P=%lu err=%lu",
-                 (unsigned long)blocks, (unsigned long)stats.createdUnits,
-                 (unsigned long)stats.createdPlayers, (unsigned long)stats.failedPackets);
-        const int h = HudList::lineHeight();
-        const int x = 4, y = kHudH - 2 * h - (in.xpBar ? 9 : 2);
-        const int w = HudList::width(status);
-        l.fade = 255;
-        l.rect(x - 2, y - 1, w + 4, h + 2, hudRgba(0, 0, 0, 110));
-        l.text(x, y, status, stats.failedPackets ? hudRgba(255, 90, 80) : kGrey, false);
-    }
-
 }

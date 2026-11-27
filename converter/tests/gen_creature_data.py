@@ -297,6 +297,8 @@ def scene_m2(name, stand, cam_pos, cam_tgt, with_mark=True):
 write("Interface/Glues/Models/UI_Human/UI_Human.m2", scene_m2("UI_Human", (230.0, 10.0, 5.0), (238.0, 4.0, 7.0), (230.0, 10.0, 6.0)))
 write("Interface/Glues/Models/UI_MainMenu/UI_MainMenu.m2",
       scene_m2("UI_MainMenu", (0.0, 0.0, 0.0), (40.0, 0.0, 12.0), (0.0, 0.0, 10.0), with_mark=False))
+write("Interface/Glues/Models/UI_MainMenu_Northrend/UI_MainMenu_Northrend.m2",
+      scene_m2("UI_MainMenu_Northrend", (5.0, 6.0, 7.0), (60.0, 10.0, 20.0), (5.0, 6.0, 8.0), with_mark=False))
 # CharStartOutfit (1.12: ID, race|class<<8|sex<<16|outfit<<24, ItemID[12], DisplayItemID[12], InventoryType[12])
 outfit = [1, 1 | (1 << 8)] + [38, 39] + [0] * 10 + [7101, 7002] + [0] * 10 + [5, 8] + [0] * 10
 write("DBFilesClient/CharStartOutfit.dbc", dbc(38, [outfit]))
@@ -305,6 +307,7 @@ write("DBFilesClient/AreaTable.dbc", dbc(27, [[12, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1,
                                             [9, 0, 12, 2, 0, 0, 0, 0, 0, 0, 1, "Northshire Valley"] + [""] * 15]))
 write("Interface/GlueXML/GlueStrings.lua", b'RACE_INFO_HUMAN = "Humans are a test race.\\nSecond line with a \\"quote\\".";\n'
       b'CLASS_INFO_WARRIOR = "Warriors hit things.";\nNOT_A_STRING = 5;\n')
-exp["glue"] = {"scenes": [0, 1], "stand": [230.0, 10.0, 5.0], "outfit": [[7101, 5], [7002, 8]]}
+exp["glue"] = {"scenes": [0, 1], "stand": [230.0, 10.0, 5.0], "main_menu_cam": [60.0, 10.0, 20.0, 5.0, 6.0, 8.0],
+               "outfit": [[7101, 5], [7002, 8]]}
 json.dump(exp, open(exp_path, "w"))
 print("creature data written; human geosets expected:", sorted(keep))

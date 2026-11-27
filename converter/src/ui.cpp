@@ -7,8 +7,9 @@
 //            texture, gossip / quest / money icons, a map arrow in 16 rotations) in RGBA4 pages
 //   fonts    the client's Fonts\FRIZQT__.TTF (or --ui-font) at the normal / large sizes, missing glyphs (Cyrillic)
 //            from fallback fonts, an A8 atlas; the small size stays the 3DS built-in font unless --ui-font-small
-//   maps     every WorldMapArea zone / continent: the 12 tiles of Interface\WorldMap\<name>\ with all overlays
-//            ("explored"), cropped to 1002x668 and resampled to mapWidth x 2/3 in a 512x256 ETC1 texture
+//   maps     every WorldMapArea zone / continent and WorldMapContinent continent: the 12 tiles of
+//            Interface\WorldMap\<name>\ with all overlays ("explored"), cropped to 1002x668 and resampled
+//            to mapWidth x 2/3 in a 512x256 ETC1 texture
 // Format: common/w3d_ui.h. The skin config format: converter/ui_skin.txt (the built-in default is the same text).
 #include "conv.h"
 
@@ -727,13 +728,11 @@ bool convertUi(const UiOptions& uo, const DataDir& data, bool verbose) {
         bool haveOv = wmo.load(data, "WorldMapOverlay.dbc") && wmo.fields >= 13;
         if (wma.load(data, "WorldMapArea.dbc") && wma.fields >= 8) {
             const int mw = std::clamp(uo.mapWidth - uo.mapWidth % 8, 64, 512), mh = mw * 2 / 3;
-            // 6.69: one more picture after the table's rows: Interface\\WorldMap\\World (both continents) for the "World" view of the
-            // map; it has no row (mapId / areaId are all ones, no bounds)
-            for (uint32_t r = 0; r <= wma.records; ++r) {
-                const bool isWorld = r == wma.records;
-                std::string name = isWorld ? std::string("World") : wma.str(r, 3);
-                if (name.empty()) continue;
-                progress(false, "ui: map %u/%u %s", r + 1, wma.records + 1, name.c_str());
+            auto addMap = [&](const std::string& tileName, const std::string& displayName, uint32_t id, uint32_t mapId,
+                              uint32_t areaId, float left, float right, float top, float bottom, bool hasOverlays,
+                              bool isWorld) {
+                if (tileName.empty()) return;
+                progress(false, "ui: map %s", displayName.c_str());
                 Image full;
                 full.w = 1024;
                 full.h = 768;
@@ -741,22 +740,24 @@ bool convertUi(const UiOptions& uo, const DataDir& data, bool verbose) {
                 int tiles = 0;
                 for (int i = 0; i < 12; ++i) {
                     Image t;
-                    if (!loadBlp(data, "Interface\\WorldMap\\" + name + "\\" + name + std::to_string(i + 1) + ".blp", t)) continue;
+                    if (!loadBlp(data, "Interface\\WorldMap\\" + tileName + "\\" + tileName + std::to_string(i + 1) + ".blp", t))
+                        continue;
                     if (t.w != 256 || t.h != 256) t = resample(t, 256, 256);
                     blit(full, t, (i % 4) * 256, (i / 4) * 256);
                     ++tiles;
                 }
-                if (tiles < 6) { if (!isWorld) ++mapsFailed; continue; }
-                if (haveOv && !isWorld)
+                if (tiles < 6) { if (!isWorld) ++mapsFailed; return; }
+                if (haveOv && hasOverlays)
                     for (uint32_t o = 0; o < wmo.records; ++o) {
-                        if (wmo.u32(o, 1) != wma.u32(r, 0)) continue;
+                        if (wmo.u32(o, 1) != id) continue;
                         std::string tn = wmo.str(o, 8);
                         int tw = (int)wmo.u32(o, 9), th = (int)wmo.u32(o, 10), ox = (int)wmo.u32(o, 11), oy = (int)wmo.u32(o, 12);
                         if (tn.empty() || tw <= 0 || th <= 0 || tw > 1024 || th > 768) continue;
                         const int cols = (tw + 255) / 256, rows = (th + 255) / 256;
                         for (int t = 0; t < cols * rows; ++t) {
                             Image piece;
-                            if (!loadBlp(data, "Interface\\WorldMap\\" + name + "\\" + tn + std::to_string(t + 1) + ".blp", piece)) continue;
+                            if (!loadBlp(data, "Interface\\WorldMap\\" + tileName + "\\" + tn + std::to_string(t + 1) + ".blp", piece))
+                                continue;
                             int c = t % cols, rr = t / cols;
                             int pw = std::min(256, tw - c * 256), ph = std::min(256, th - rr * 256);
                             blend(full, crop(piece, 0, 0, (float)pw / piece.w, (float)ph / piece.h), ox + c * 256, oy + rr * 256);
@@ -768,31 +769,60 @@ bool convertUi(const UiOptions& uo, const DataDir& data, bool verbose) {
                 tex.w = pow2At(mw, 8);
                 tex.h = pow2At(mh, 8);
                 tex.rgba.assign((size_t)tex.w * tex.h * 4, 255);
-                for (int y = 0; y < tex.h; ++y)   // edge-replicate the right / bottom padding
+                for (int y = 0; y < tex.h; ++y)
                     for (int x = 0; x < tex.w; ++x)
-                        std::memcpy(&tex.rgba[((size_t)y * tex.w + x) * 4], &pic.rgba[((size_t)std::min(y, mh - 1) * mw + std::min(x, mw - 1)) * 4], 4);
+                        std::memcpy(&tex.rgba[((size_t)y * tex.w + x) * 4],
+                                    &pic.rgba[((size_t)std::min(y, mh - 1) * mw + std::min(x, mw - 1)) * 4], 4);
                 W3dUiMap m{};
-                if (isWorld) {
-                    m.id = 0xFFFFFFFFu;
-                    m.mapId = 0xFFFFFFFFu;
-                    m.areaId = 0xFFFFFFFFu;
-                } else {
-                    m.id = wma.u32(r, 0);
-                    m.mapId = wma.u32(r, 1);
-                    m.areaId = wma.u32(r, 2);
-                    m.left = wma.f32(r, 4);
-                    m.right = wma.f32(r, 5);
-                    m.top = wma.f32(r, 6);
-                    m.bottom = wma.f32(r, 7);
-                }
+                m.id = id;
+                m.mapId = mapId;
+                m.areaId = areaId;
+                m.left = left;
+                m.right = right;
+                m.top = top;
+                m.bottom = bottom;
                 m.tex = addTex(tex, W3D_TEX_ETC1, W3D_UITEX_MAP);
                 m.w = (uint16_t)mw;
                 m.h = (uint16_t)mh;
                 m.nameOff = (uint32_t)strings.size();
-                strings += name;
+                strings += displayName;
                 strings += '\0';
                 maps.push_back(m);
+            };
+            // 6.69: one more picture after the table's rows: Interface\\WorldMap\\World for the "World" view of the map;
+            // it has no row (mapId / areaId are all ones, no bounds)
+            for (uint32_t r = 0; r < wma.records; ++r) {
+                const std::string name = wma.str(r, 3);
+                addMap(name, name, wma.u32(r, 0), wma.u32(r, 1), wma.u32(r, 2), wma.f32(r, 4), wma.f32(r, 5),
+                       wma.f32(r, 6), wma.f32(r, 7), true, false);
             }
+            // Some 3.3.5a clients have Outland in WorldMapContinent.dbc but no areaId=0 row in WorldMapArea.dbc.
+            DbcTable wmc, mapDbc;
+            if (wmc.load(data, "WorldMapContinent.dbc") && wmc.fields >= 6 &&
+                mapDbc.load(data, "Map.dbc") && mapDbc.fields > dbc335a::map::Directory) {
+                std::map<uint32_t, std::pair<std::string, std::string>> mapNames;
+                for (uint32_t r = 0; r < mapDbc.records; ++r) {
+                    const uint32_t id = mapDbc.u32(r, 0);
+                    const std::string directory = mapDbc.str(r, dbc335a::map::Directory);
+                    std::string displayName = directory;
+                    if (mapDbc.fields > dbc335a::map::Name + 15) {
+                        const std::string localized = mapDbc.loc(r, dbc335a::map::Name);
+                        if (!localized.empty()) displayName = localized;
+                    }
+                    mapNames[id] = {directory, displayName};
+                }
+                for (uint32_t r = 0; r < wmc.records; ++r) {
+                    const uint32_t mapId = wmc.u32(r, 1);
+                    const bool haveContinent = std::any_of(maps.begin(), maps.end(), [mapId](const W3dUiMap& m) {
+                        return m.mapId == mapId && !m.areaId;
+                    });
+                    auto name = mapNames.find(mapId);
+                    if (haveContinent || name == mapNames.end()) continue;
+                    addMap(name->second.first, name->second.second, wmc.u32(r, 0), mapId, 0, wmc.f32(r, 2), wmc.f32(r, 3),
+                           wmc.f32(r, 4), wmc.f32(r, 5), false, false);
+                }
+            }
+            addMap("World", "World", 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0, 0, 0, 0, false, true);
         }
     }
 

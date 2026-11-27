@@ -96,6 +96,9 @@ int main(int argc, char** argv) {
     check(!a.zoneAt(1, 0, 0).ok(), "no map for Kalimdor in this pack");
     check(a.world().ok() && a.world().name == "World" && a.world().m->mapId == 0xFFFFFFFFu, "6.69: the world picture");
     check(!a.zoneByArea(0xFFFFFFFFu).ok() && a.continent(0).name == "Azeroth", "the world entry is neither a zone nor a continent");
+    ui::MapView outland = a.continent(530);
+    check(outland.ok() && outland.name == "Outland", "WorldMapContinent fallback: Outland continent map");
+    check(a.zoneByArea(3483).ok() && a.zoneByArea(3483).m->mapId == 530, "Outland continent opens its Hellfire zone");
 
     // picture
     Canvas cv(400, 340, 0xFF202020u);

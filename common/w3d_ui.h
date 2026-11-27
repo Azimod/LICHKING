@@ -10,8 +10,8 @@
 // Icons: square cells of iconCell pixels (iconSize of picture + an edge-replicated border) in pages of
 // iconsPerRow x iconsPerRow cells; cell c of a page is at ((c % iconsPerRow) * iconCell, (c / iconsPerRow) * iconCell).
 // Icon keys: W3D_UI_KEY(kind, id). Sprite keys (skin) and named icons: w3dUiHash(name) (FNV-1a, lower case).
-// Maps: zone and continent maps of WorldMapArea.dbc, the picture in the top-left w x h of their texture;
-// world (x, y) -> map u = (left - y) / (left - right), v = (top - x) / (top - bottom).
+// Maps: zone maps of WorldMapArea.dbc and continent maps of WorldMapArea.dbc / WorldMapContinent.dbc, the picture in the
+// top-left w x h of their texture; world (x, y) -> map u = (left - y) / (left - right), v = (top - x) / (top - bottom).
 #pragma once
 #include <stdint.h>
 
@@ -104,6 +104,14 @@ static inline int w3dUiPickZoneMap(const W3dUiMap* maps, size_t n, uint32_t mapI
         if (best < 0 || area < bestArea) { best = (int)i; bestArea = area; }
     }
     return best;
+}
+
+// The world-view footer is split into four continent selectors: Eastern Kingdoms, Kalimdor, Outland and Northrend.
+static inline uint32_t w3dUiWorldContinentAt(float u, float v) {
+    if (u < 0 || u > 1 || v < 0.88f || v > 1) return 0xFFFFFFFFu;
+    static const uint32_t mapIds[] = {0, 1, 530, 571};
+    const unsigned slot = u == 1 ? 3 : (unsigned)(u * 4);
+    return mapIds[slot];
 }
 
 // The in-game loading screen of a map (Map.dbc -> LoadingScreens.dbc): the picture is the top-left w x h of texture tex;

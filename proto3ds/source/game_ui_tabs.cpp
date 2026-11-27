@@ -500,18 +500,20 @@ void GameUi::drawMap(w3n::GameSession& g, const Input& in) {
             }
         }
     }
-    // 6.69: the world: the two continents' names (ours in gold) over the picture, the stylus on one lights it
+    // The world footer gives each supported continent a direct hit target, including Outland.
     if (worldView) {
         const bool down = press_.active && press_.onButton && press_.button.act == Act::MapTap;
-        const int px = down ? (press_.x < mx + mw / 2 ? 0 : 1) : -1;
-        const char* nm[2] = {tr("Kalimdor", "Калимдор"), tr("Eastern Kingdoms", "Восточные королевства")};
-        const uint32_t mine = in.mapId == 1 ? 0 : 1;
-        for (int k = 0; k < 2; ++k) {
-            const int cx = mx + (k == 0 ? mw / 4 : mw * 3 / 4);
-            if (px == k) list_.rect(mx + (k == 0 ? 0 : mw / 2), my, mw / 2, mh, hudRgba(255, 220, 120, 50));
-            const int w = HudList::width(nm[k], Font::Normal);
-            list_.rect(cx - w / 2 - 4, my + mh / 2 - 8, w + 8, 16, hudRgba(0, 0, 0, 150));
-            list_.textCentered(cx, my + mh / 2 - 7, nm[k], (uint32_t)k == mine && (in.mapId == 0 || in.mapId == 1) ? kGold : kText, true, Font::Normal);
+        static const uint32_t mapIds[] = {0, 1, 530, 571};
+        const char* names[] = {tr("E. Kingdoms", "Вост. кор."), tr("Kalimdor", "Калимдор"),
+                               tr("Outland", "Запределье"), tr("Northrend", "Нордскол")};
+        const int tabY = my + mh - 20;
+        for (int k = 0; k < 4; ++k) {
+            const int x = mx + k * mw / 4, right = mx + (k + 1) * mw / 4;
+            const bool available = assets().continent(mapIds[k]).ok();
+            const bool pressed = down && press_.y >= tabY && press_.x >= x && press_.x < right;
+            list_.rect(x, tabY, right - x - 1, 20, pressed ? hudRgba(255, 220, 120, 100) : hudRgba(0, 0, 0, 175));
+            list_.textCentered((x + right) / 2, tabY + 5, names[k],
+                              !available ? kGrey : in.mapId == mapIds[k] ? kGold : kText, true, Font::Small);
         }
     } else if (mv.ok() && mv.m->areaId == 0) {
         // a continent: while the stylus is down on it, the zone under it is outlined with its name
@@ -572,6 +574,8 @@ void GameUi::drawMap(w3n::GameSession& g, const Input& in) {
         if (worldView) title = tr("World", "Мир");
         else if (mv.m->areaId == 0 && mv.m->mapId == 0) title = tr("Eastern Kingdoms", "Восточные королевства");
         else if (mv.m->areaId == 0 && mv.m->mapId == 1) title = tr("Kalimdor", "Калимдор");
+        else if (mv.m->areaId == 0 && mv.m->mapId == 530) title = tr("Outland", "Запределье");
+        else if (mv.m->areaId == 0 && mv.m->mapId == 571) title = tr("Northrend", "Нордскол");
         int w = HudList::width(title, Font::Normal);
         list_.rect(mx, my, w + 8, 16, hudRgba(0, 0, 0, 140));
         list_.text(mx + 4, my + 1, title, kGold, true, Font::Normal);

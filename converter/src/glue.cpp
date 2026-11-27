@@ -1,6 +1,6 @@
-// glue.cpp — the 3D scenes of the login and character screens (stage 5.29): Interface\Glues\Models\UI_*.m2, the Dark
-// Portal of the login screen and one racial home per race for character selection and creation, each converted as one
-// static MODL plus a GLUE entry with the camera and the character's mark the artist authored in the model.
+// glue.cpp — the 3D scenes of the login and character screens (stage 5.29): Interface\Glues\Models\UI_*.m2, the Wrath
+// Northrend login scene (with the original main-menu scene as fallback) and one racial home per race, each converted as
+// one static MODL plus a GLUE entry with the camera and the character's mark the artist authored in the model.
 //
 // As WoWee's CharacterPreview does: camera 0 gives the view (position and target), attachment 0 the spot the character
 // stands on; Gnome and Troll have no scene of their own in the game and use the Dwarf and Orc ones.
@@ -22,7 +22,7 @@ namespace {
 struct SceneSrc { uint32_t id; const char* name; };
 // id: W3D_GLUE_MAINMENU or a race (ChrRaces id)
 const SceneSrc kScenes[] = {
-    {W3D_GLUE_MAINMENU, "UI_MainMenu"},
+    {W3D_GLUE_MAINMENU, "UI_MainMenu_Northrend|UI_MainMenu"},
     {1, "UI_Human"}, {2, "UI_Orc"}, {3, "UI_Dwarf"}, {4, "UI_NightElf"}, {5, "UI_Scourge"}, {6, "UI_Tauren"},
     {7, "UI_Dwarf"}, {8, "UI_Orc"},
     {10, "UI_BloodElf"}, {11, "UI_Draenei"},

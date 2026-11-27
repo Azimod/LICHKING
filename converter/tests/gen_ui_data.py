@@ -100,6 +100,8 @@ def mapTile(name, i, base):
     blp("Interface\\WorldMap\\%s\\%s%d.blp" % (name, name, i + 1), 256, 256, px)
 for i in range(12): mapTile("Elwynn", i, (40, 90, 30))
 for i in range(12): mapTile("Azeroth", i, (20, 40, 90))
+for i in range(12): mapTile("Expansion01", i, (110, 50, 20))
+for i in range(12): mapTile("Hellfire", i, (140, 50, 20))
 for i in range(3): mapTile("Westfall", i, (90, 90, 30))
 for i in range(12): mapTile("World", i, (60, 60, 120))   # 6.69: the picture of the whole world (no WorldMapArea row)
 # UI stage 8: the unit frame art in the real layout (target's way round: portrait hole centred at (182, 44) radius 31, the
@@ -132,8 +134,8 @@ dbc("SpellIcon.dbc", 2, [[1, S("Interface\\Icons\\Spell_Fire_Fireball")], [2, S(
 S = Strings()
 spells = []
 def spell(i, name, icon, effect=0, trigger=0):
-    r = [0] * 173
-    r[0] = i; r[120] = S(name); r[117] = icon; r[61] = effect; r[109] = trigger
+    r = [0] * 234
+    r[0] = i; r[136] = S(name); r[133] = icon; r[71] = effect; r[116] = trigger
     spells.append(r)
 spell(133, "Fireball", 1)
 spell(78, "Heroic Strike", 2)
@@ -141,7 +143,7 @@ spell(284, "Heroic Strike", 2)
 spell(7380, "Heroic Strike", 0, effect=36, trigger=284)   # teaches 284: shows its icon
 spell(555, "Broken", 3)                                    # its picture does not exist
 spell(2366, "Herb Gathering", 1, effect=33); spells[-1][106] = 2      # OPEN_LOCK, LockType 2 (herbalism)
-dbc("Spell.dbc", 173, spells, S.b)
+dbc("Spell.dbc", 234, spells, S.b)
 # Lock.dbc: ID, Type[8], Index[8], Skill[8], Action[8] (33 fields); 99 = a herb needing herbalism 50
 lk = [99] + [2] + [0] * 7 + [2] + [0] * 7 + [50] + [0] * 7 + [0] * 8
 dbc("Lock.dbc", 33, [lk], b"\0")
@@ -157,9 +159,22 @@ dbc("ItemDisplayInfo.dbc", 23, idi, S.b)
 S = Strings()
 dbc("WorldMapArea.dbc", 8, [[1, 0, 0, S("Azeroth"), 16000.0, -22569.0, 11733.0, -14000.0],
                             [14, 0, 12, S("Elwynn"), 1535.0, -1935.0, -7939.0, -10254.0],
-                            [15, 0, 40, S("Westfall"), 500.0, -2000.0, -9000.0, -12000.0]], S.b)
+                            [15, 0, 40, S("Westfall"), 500.0, -2000.0, -9000.0, -12000.0],
+                            [42, 530, 3483, S("Hellfire"), 5000.0, -5000.0, 8000.0, -8000.0]], S.b)
 S = Strings()
 dbc("WorldMapOverlay.dbc", 17, [[1, 14, 87, 0, 0, 0, 0, 0, S("Goldshire"), 100, 80, 300, 400, 0, 0, 0, 0]], S.b)
+S = Strings()
+maps = []
+for map_id, directory, name in ((0, "Azeroth", "Eastern Kingdoms"), (1, "Kalimdor", "Kalimdor"),
+                                (530, "Expansion01", "Outland"), (571, "Northrend", "Northrend")):
+    row = [0] * 58
+    row[0] = map_id; row[1] = S(directory); row[5] = S(name)
+    maps.append(row)
+dbc("Map.dbc", 58, maps, S.b)
+dbc("WorldMapContinent.dbc", 6, [[1, 0, 16000.0, -22569.0, 11733.0, -14000.0],
+                                  [2, 1, 20000.0, -20000.0, 10000.0, -10000.0],
+                                  [3, 530, 8000.0, -8000.0, 9000.0, -9000.0],
+                                  [4, 571, 10000.0, -10000.0, 12000.0, -12000.0]], b"\0")
 S = Strings()
 dbc("TalentTab.dbc", 16, [[161, S("Arms")] + [0] * 10 + [1, 0, 0, S("WarriorArms")],
                           [164, S("Fury")] + [0] * 10 + [1, 0, 1, S("WarriorFury")]], S.b)

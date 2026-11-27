@@ -703,8 +703,8 @@ void GameUi::syncWatch(w3n::GameSession& g, const Input& in) {
     }
 }
 
-// 6.69: a tap on the map: on the world picture the left half is Kalimdor, the right Eastern Kingdoms; on a continent the zone whose
-// rectangle holds the tapped point (the smallest, as the zone map of our own position is chosen) opens.
+// A tap on the world footer opens its selected continent; elsewhere the legacy left/right continent selection remains. On a
+// continent, the zone whose rectangle holds the point opens.
 ui::MapView GameUi::zoneUnder(const Input& in, uint32_t mapId, float wx, float wy, uint32_t* shape) const {
     if (shape) *shape = 0;
     if (in.zoneAtPoint) {
@@ -721,6 +721,20 @@ ui::MapView GameUi::zoneUnder(const Input& in, uint32_t mapId, float wx, float w
 }
 
 void GameUi::mapTap(const Input& in) {
+    if (mapMode_ == 2 && (!mapShown_ || mapShown_->mapId == 0xFFFFFFFFu)) {
+        const float u = (float)(press_.x - mapRectX_) / (float)mapRectW_;
+        const float v = (float)(press_.y - mapRectY_) / (float)mapRectH_;
+        const uint32_t continent = w3dUiWorldContinentAt(u, v);
+        if (continent != 0xFFFFFFFFu) {
+            if (ui::assets().continent(continent).ok()) {
+                mapPickMap_ = continent;
+                mapPickArea_ = 0;
+                mapMode_ = 3;
+                mapPanned_ = false;
+            }
+            return;
+        }
+    }
     const float u = mapU0_ + (float)(press_.x - mapRectX_) / (float)mapRectW_ * mapSpan_;
     const float v = mapV0_ + (float)(press_.y - mapRectY_) / (float)mapRectH_ * mapSpan_;
     if (!mapShown_ || mapShown_->mapId == 0xFFFFFFFFu) {   // the world (or its stand-in)

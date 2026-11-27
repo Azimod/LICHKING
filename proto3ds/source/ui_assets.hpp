@@ -67,7 +67,7 @@ public:
     // zone map that contains (x, y); the continent map when no zone does (6.94: the zone first - rectangles overlap).
     MapView zoneAt(uint32_t mapId, float x, float y, uint32_t zone = 0) const;
     MapView continent(uint32_t mapId) const;
-    // 6.69: the picture of the whole world (both continents; the converter's "World" entry, mapId all ones); !ok() in older packs
+    // 6.69: the whole-world picture (the converter's "World" entry, mapId all ones); !ok() in older packs
     MapView world() const;
     // 6.63: the zone map of an AreaTable zone (Questie's zone ids); !ok() when the pack has none
     MapView zoneByArea(uint32_t areaId) const;
