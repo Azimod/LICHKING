@@ -1022,6 +1022,11 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::BgLeave: g.battlefieldPort(false, now); break;
         case Act::LfgAccept: g.lfgProposalResult(true, now); break;
         case Act::LfgReject: g.lfgProposalResult(false, now); break;
+        case Act::LfgTeleport: {
+            const w3n::LfgDungeon* dungeon = g.lfgDungeon();
+            if (g.lfg.active && dungeon) g.lfgTeleport(g.mapId() == dungeon->mapId, now);
+            break;
+        }
         case Act::BattlegroundEnter: g.battlefieldPort(true, now); break;
         case Act::BattlegroundHide: g.battleground.hidden = true; break;
         case Act::Pin: pinned_ = !pinned_; hint(pinned_ ? tr("Tab pinned: no automatic switching", "Вкладка закреплена: без автопереключения")

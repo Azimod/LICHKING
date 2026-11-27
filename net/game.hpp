@@ -877,16 +877,18 @@ public:
     std::vector<uint32_t> spells;                     // spell book, server order (passives included)
     std::unordered_set<uint32_t> completedAchievements;
     std::unordered_map<uint32_t, uint32_t> achievementCriteria;
-    struct LfgState { bool queued = false, proposal = false; uint32_t dungeonId = 0, proposalId = 0; } lfg;
+    struct LfgState { bool queued = false, proposal = false, active = false; uint32_t dungeonId = 0, proposalId = 0; } lfg;
     struct BattlegroundState {
         bool queued = false, ready = false, hidden = false;
         uint8_t slot = 0;
         uint32_t mapId = 0, instanceId = 0;
         uint64_t queueId = 0;
     } battleground;
+    const LfgDungeon* lfgDungeon() const;
     void lfgJoin(uint32_t dungeonId, uint32_t roles, uint32_t nowMs);
     void lfgLeave(uint32_t nowMs);
     void lfgProposalResult(bool accept, uint32_t nowMs);
+    void lfgTeleport(bool out, uint32_t nowMs);
     void joinBattleground(uint32_t battlegroundId, uint32_t nowMs);
     void battlefieldPort(bool enter, uint32_t nowMs);
     std::array<ActionButton, 120> actionBar{};        // SMSG_ACTION_BUTTONS (bar 1 = slots 0..11)

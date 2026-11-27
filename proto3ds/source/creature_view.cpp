@@ -310,8 +310,12 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
             if (oneSeq_ == jumpStartSeq_) { oneSeq_ = -1; onePrio_ = 0; }
             jumpStartSeq_ = -1;
         } else if (!airborne && wasAirborne_ && !riding) {
+            if (jumpStartSeq_ >= 0 && oneSeq_ == jumpStartSeq_) { oneSeq_ = -1; onePrio_ = 0; }
             int s = findSeq(blob, {W3D_ANIM_JUMP_END, W3D_ANIM_JUMP});
-            if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
+            if (s >= 0) {
+                startOneShot(blob, s, kPrioTransition, nowMs);
+                if (oneSeq_ == s) oneCancelOnMove_ = true;
+            }
             jumpStartSeq_ = -1;
         }
         // 6.64: smoothing under ping. An event is latched until it can play (the unit stands still, nothing of equal rank is

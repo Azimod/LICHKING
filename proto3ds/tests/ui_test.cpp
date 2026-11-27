@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -309,6 +310,21 @@ int main(int argc, char** argv) {
         p.interact = true;
         r.pad(p);
         result("soft_loot", got && r.sentOp(0x13D) && r.sentOp(0x15D), "Y without target ->" + r.ops());
+    }
+    {   // Invalid world coordinates must not overflow the schematic map's pixel conversion.
+        Rig r;
+        r.dir = dir;
+        const bool got = r.replay(life, [](GameSession& s) {
+            if (!s.selfObject()) return false;
+            for (const auto& entry : s.objects.all())
+                if (!entry.second.self && entry.second.hasPos) return true;
+            return false;
+        });
+        r.in.mapId = 0xFFFFFFFEu;
+        r.pos[1] = std::numeric_limits<float>::max();
+        r.ui.reset();
+        r.draw("map_invalid_position");
+        result("map_invalid_position", got, "schematic map skips off-screen coordinates safely");
     }
     {   // the hotbars: autofilled from the server bar, drawn, a D-pad press casts with soft targeting at the wolf
         Rig r;
@@ -1426,10 +1442,41 @@ int main(int argc, char** argv) {
                                a.tap(GameUi::Act::PveQueue) && a.sentOp(0x35C);
         uint32_t paladinMask = 0;
         if (paladinUi) { Reader join(a.sent.back().data); paladinMask = join.u32(); }
+        a.s.lfg.proposal = true;
+        a.s.lfg.queued = true;
+        a.s.lfg.dungeonId = 258;
+        a.s.lfg.proposalId = 77;
+        a.ui.reset();
+        a.sent.clear();
+        const bool quickAccept = a.tap(GameUi::Act::LfgAccept) && a.sentOp(0x362);
+        a.s.lfg.proposal = false;
+        a.s.lfg.queued = false;
+        a.s.lfg.active = true;
+        a.s.lfg.dungeonId = 258;
+        a.ui.reset();
+        a.sent.clear();
+        const bool quickEnter = a.tap(GameUi::Act::LfgTeleport) && a.sentOp(0x370);
+        bool entered = false;
+        if (quickEnter) {
+            Reader teleport(a.sent.back().data);
+            entered = teleport.u8() == 0 && !teleport.bad && !teleport.left();
+        }
+        Writer newWorld;
+        newWorld.u32(576); newWorld.f32(0); newWorld.f32(0); newWorld.f32(0); newWorld.f32(0);
+        a.s.handle(0x03E, newWorld.b, a.in.nowMs);
+        a.ui.reset();
+        a.sent.clear();
+        const bool quickExit = a.tap(GameUi::Act::LfgTeleport) && a.sentOp(0x370);
+        bool exited = false;
+        if (quickExit) {
+            Reader teleport(a.sent.back().data);
+            exited = teleport.u8() == 1 && !teleport.bad && !teleport.left();
+        }
         result("activity_tabs", achievements && rogueTankLocked && rogueHealLocked && rogueUi && rogueMask == 8 &&
-                                  paladinUi && paladinMask == 14,
+                                  paladinUi && paladinMask == 14 && quickAccept && entered && exited,
                "achievement details; Rogue roles " + std::to_string(rogueMask) +
                    ", Paladin roles " + std::to_string(paladinMask) +
+                   ", LFG quick accept/enter/exit " + std::to_string(quickAccept) + std::to_string(entered) + std::to_string(exited) +
                    " (Rogue tab/pick/roles/queue/op " + std::to_string(rogueTab) + std::to_string(roguePick) +
                    std::to_string(rogueTankLocked) + std::to_string(rogueHealLocked) + std::to_string(rogueDps) +
                    std::to_string(rogueQueue) + std::to_string(rogueUi) + ")");

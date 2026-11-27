@@ -154,7 +154,7 @@ public:
         RollVote,    // 6.88: arg = kRollPass / kRollNeed / kRollGreed for the first roll waiting
         AchievementFilter, AchievementFilterNext, AchievementPick, MountSummon,
         PveSubmenu, PvePick, PveRole, PveQueue, PveLeave, BgQueue, BgLeave,
-        LfgAccept, LfgReject, BattlegroundEnter, BattlegroundHide,
+        LfgAccept, LfgReject, LfgTeleport, BattlegroundEnter, BattlegroundHide,
         ItemCard,    // 6.91: arg = item entry: the item's mini window over whatever is open
         CardClose,   // 6.91: a tap anywhere closes it
         CardLink,    // 6.94: the card's "To chat": the chat keyboard opens with the item's link at the start of the message

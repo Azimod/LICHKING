@@ -26,10 +26,12 @@ me_f = unit_fields(ME, 0, 10, 300, 49); me_f[2] = 0x19
 ot_f = unit_fields(OTHER, 0, 10, 300, 49); ot_f[2] = 0x19
 def bobber(guid, owner, pos):
     return create(guid, 5, position_block(UF_HIGHGUID, pos, 0.0),
-                  {0: guid & 0xFFFFFFFF, 1: guid >> 32, 2: 0x21, 3: 35591, 6: owner & 0xFFFFFFFF, 7: owner >> 32, 8: 668, 21: 17})
+                  {0: guid & 0xFFFFFFFF, 1: guid >> 32, 2: 0x21, 3: 35591, 6: owner & 0xFFFFFFFF, 7: owner >> 32, 8: 668})
 pk(0, 0x0A9, update_packet([create(ME, 4, living_block(UF_SELF, 0, S, 0.0), me_f),
                             create(OTHER, 4, living_block(0, 0, (S[0] + 2, S[1], S[2]), 0.0), ot_f),
                             bobber(BOB, ME, (S[0] + 20, S[1], S[2] - 1)), bobber(BOB2, OTHER, (S[0] + 3, S[1] + 1, S[2] - 1))]))
+go_query = struct.pack("<III", 35591, 17, 668) + b"Fishing Bobber\0\0\0\0"
+pk(1, 0x05F, go_query)                                  # SMSG_GAMEOBJECT_QUERY_RESPONSE: fishing node type
 mirror = lambda t, v, mx, sc, paused=0, spell=0: struct.pack("<IIIiBI", t, v, mx, sc, paused, spell)
 # breath: 60 s running down
 pk(100, 0x1D9, mirror(1, 60000, 60000, -1))

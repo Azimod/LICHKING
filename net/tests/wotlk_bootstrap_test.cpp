@@ -490,5 +490,24 @@ int main() {
     Writer lfgLeft;
     lfgLeft.u8(0); lfgLeft.u8(0);
     assert(activities.handle(0x360, lfgLeft.b, 3700) && !activities.lfg.queued);
+
+    Writer lfgGroupStatus;
+    lfgGroupStatus.u8(1); lfgGroupStatus.u8(1); lfgGroupStatus.u8(0);
+    lfgGroupStatus.u8(0); lfgGroupStatus.u8(0); lfgGroupStatus.u8(1);
+    lfgGroupStatus.u32(0x01000102); lfgGroupStatus.cstr("");
+    assert(activities.handle(0x360, lfgGroupStatus.b, 3750));
+    assert(activities.lfg.active && !activities.lfg.queued && activities.lfg.dungeonId == 258);
+    activities.lfgTeleport(false, 3800);
+    assert(activityOpcode == 0x370);
+    {
+        Reader teleport(activitySent);
+        assert(teleport.u8() == 0 && !teleport.bad && !teleport.left());
+    }
+    activities.lfgTeleport(true, 3850);
+    assert(activityOpcode == 0x370);
+    {
+        Reader teleport(activitySent);
+        assert(teleport.u8() == 1 && !teleport.bad && !teleport.left());
+    }
     std::remove(activityPath);
 }

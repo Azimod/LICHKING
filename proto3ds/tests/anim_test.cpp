@@ -193,13 +193,16 @@ static void stateMachine() {
     CHECK(k.id(c) == W3D_ANIM_FALL, "falling far");
     c.moveFlags = 0;
     CHECK(k.id(c) == W3D_ANIM_JUMP_END, "landing");
+    c.speed = 7; c.moveFlags = 0x1;
+    CHECK(k.id(c) == W3D_ANIM_RUN, "moving cancels the landing animation");
+    c.speed = 0; c.moveFlags = 0;
     CHECK(k.id(c, 1100) == W3D_ANIM_STAND, "landed");
     c.moveFlags = 0x2000; c.speed = 2;
     CHECK(k.id(c) == W3D_ANIM_JUMP_START, "moving jump start");
     CHECK(k.id(c, 1100) == W3D_ANIM_JUMP, "moving jump");
     c.moveFlags = 0;
-    CHECK(k.id(c) == W3D_ANIM_JUMP_END, "landing while moving");
-    CHECK(k.id(c, 1100) == W3D_ANIM_WALK, "movement resumes after landing");
+    CHECK(k.id(c) == W3D_ANIM_WALK, "moving landing immediately resumes the walk");
+    CHECK(k.id(c, 50) == W3D_ANIM_WALK, "walk continues without waiting for jump-end duration");
     // stun, riding, death
     c.stunned = true;
     CHECK(k.id(c) == W3D_ANIM_STUN, "stunned");

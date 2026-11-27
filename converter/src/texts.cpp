@@ -300,21 +300,36 @@ bool exportAchievements(const DataDir& data, const std::string& path, bool verbo
 }
 
 bool exportLfgDungeons(const DataDir& data, const std::string& path, bool verbose) {
-    DbcTable t;
+    DbcTable t, maps;
     if (!t.load(data, "LFGDungeons.dbc") || t.fields <= 26) {
         std::fprintf(stderr, "LFG: LFGDungeons.dbc not found (no lfg_dungeons.txt)\n");
         return false;
     }
+    if (!maps.load(data, "Map.dbc") || maps.fields <= dbc335a::map::Name + 15) {
+        std::fprintf(stderr, "LFG: Map.dbc not found or incomplete (cannot resolve dungeon names)\n");
+        return false;
+    }
     constexpr uint32_t idCol = 0, nameCol = 1, minLevelCol = 18, maxLevelCol = 19, mapCol = 23, typeCol = 26;
+    std::unordered_map<uint32_t, std::string> mapNames;
+    for (uint32_t r = 0; r < maps.records; ++r) {
+        const uint32_t id = maps.u32(r, 0);
+        const uint32_t instanceType = maps.u32(r, dbc335a::map::InstanceType);
+        const std::string name = firstLocale(maps, r, dbc335a::map::Name, dbc335a::map::Name + 16);
+        if (id && instanceType && !name.empty()) mapNames[id] = name;
+    }
     std::string out = "# wow3ds LFG dungeons: id name minLevel maxLevel typeId mapId\n";
     size_t n = 0;
     for (uint32_t r = 0; r < t.records; ++r) {
         const uint32_t id = t.u32(r, idCol);
-        const std::string name = firstLocale(t, r, nameCol, nameCol + 16);
+        const uint32_t mapId = t.u32(r, mapCol);
+        std::string name = firstLocale(t, r, nameCol, nameCol + 16);
+        const auto mapName = mapNames.find(mapId);
+        // The LFG label may name the outdoor area; the map's localized name is the actual instance name.
+        if (mapName != mapNames.end()) name = mapName->second;
         if (!id || name.empty()) continue;
         out += "D\t" + std::to_string(id) + "\t" + name + "\t" + std::to_string(t.u32(r, minLevelCol)) + "\t" +
                std::to_string(t.u32(r, maxLevelCol)) + "\t" + std::to_string(t.u32(r, typeCol)) + "\t" +
-               std::to_string(t.u32(r, mapCol)) + "\n";
+               std::to_string(mapId) + "\n";
         ++n;
     }
     if (!writeText(path, out)) return false;

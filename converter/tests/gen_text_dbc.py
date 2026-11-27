@@ -178,10 +178,24 @@ def _lfg_s(t):
     global _lfg
     o = len(_lfg); _lfg += t.encode() + b"\0"; return o
 _dungeon = [0] * 49
-_dungeon[0], _dungeon[1], _dungeon[18], _dungeon[19], _dungeon[23], _dungeon[26] = 258, _lfg_s("The Nexus"), 70, 72, 576, 1
+_dungeon[0], _dungeon[1], _dungeon[18], _dungeon[19], _dungeon[23], _dungeon[26] = 258, _lfg_s("Loch Modan"), 70, 72, 576, 1
 _dungeon[20], _dungeon[21], _dungeon[22], _dungeon[24], _dungeon[25] = 71, 70, 72, 2, 0x1234
 if locale in ("esES", "esMX"): _dungeon[1 + locale_offset] = _lfg_s("El Nexo")
-open(os.path.join(out, "DBFilesClient", "LFGDungeons.dbc"), "wb").write(dbc(49, [_dungeon], _lfg))
+_random_dungeon = [0] * 49
+_random_dungeon[0], _random_dungeon[1], _random_dungeon[18], _random_dungeon[19], _random_dungeon[23], _random_dungeon[26] = \
+    259, _lfg_s("Random Dungeon"), 15, 80, 0, 3
+open(os.path.join(out, "DBFilesClient", "LFGDungeons.dbc"), "wb").write(dbc(49, [_dungeon, _random_dungeon], _lfg))
+
+_map = b"\0"
+def _map_s(t):
+    global _map
+    o = len(_map); _map += t.encode() + b"\0"; return o
+_map_row = [0] * 66
+_map_row[0], _map_row[2], _map_row[5] = 576, 1, _map_s("The Nexus")
+if locale in ("esES", "esMX"): _map_row[5 + locale_offset] = _map_s("El Nexo")
+_world_map = [0] * 66
+_world_map[0], _world_map[2], _world_map[5] = 0, 0, _map_s("Azeroth")
+open(os.path.join(out, "DBFilesClient", "Map.dbc"), "wb").write(dbc(66, [_map_row, _world_map], _map))
 
 _bg = b"\0"
 def _bg_s(t):

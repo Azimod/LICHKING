@@ -18,6 +18,7 @@ enum : uint16_t {
     SMSG_LFG_UPDATE_STATUS = 0x360,
     SMSG_LFG_PROPOSAL_UPDATE = 0x361, CMSG_LFG_PROPOSAL_RESULT = 0x362,
     CMSG_LFG_JOIN = 0x35C, CMSG_LFG_LEAVE = 0x35D, SMSG_LFG_UPDATE_PLAYER = 0x367,
+    CMSG_LFG_TELEPORT = 0x370,
     SMSG_BATTLEFIELD_STATUS = 0x2D4, CMSG_BATTLEFIELD_PORT = 0x2D5, CMSG_BATTLEMASTER_JOIN = 0x2EE,
     SMSG_FORCE_RUN_SPEED_CHANGE = 0x0E2, CMSG_FORCE_RUN_SPEED_CHANGE_ACK = 0x0E3,
     SMSG_FORCE_RUN_BACK_SPEED_CHANGE = 0x0E4, CMSG_FORCE_RUN_BACK_SPEED_CHANGE_ACK = 0x0E5,
@@ -40,6 +41,12 @@ enum : uint16_t {
 
 }  // namespace
 
+const LfgDungeon* GameSession::lfgDungeon() const {
+    for (const LfgDungeon& dungeon : lfgDungeons.all())
+        if (dungeon.id == lfg.dungeonId) return &dungeon;
+    return nullptr;
+}
+
 void GameSession::lfgJoin(uint32_t dungeonId, uint32_t roles, uint32_t nowMs) {
     const LfgDungeon* dungeon = nullptr;
     for (const LfgDungeon& d : lfgDungeons.all())
@@ -55,6 +62,7 @@ void GameSession::lfgJoin(uint32_t dungeonId, uint32_t roles, uint32_t nowMs) {
     w.cstr("");
     send(CMSG_LFG_JOIN, w.b, nowMs);
     lfg.queued = true;
+    lfg.active = false;
     lfg.dungeonId = dungeonId;
 }
 
@@ -71,6 +79,13 @@ void GameSession::lfgProposalResult(bool accept, uint32_t nowMs) {
     send(CMSG_LFG_PROPOSAL_RESULT, w.b, nowMs);
     lfg.proposal = false;
     if (!accept) lfg.queued = false;
+}
+
+void GameSession::lfgTeleport(bool out, uint32_t nowMs) {
+    if (!lfg.active || !lfg.dungeonId) return;
+    Writer w;
+    w.u8(out ? 1 : 0);
+    send(CMSG_LFG_TELEPORT, w.b, nowMs);
 }
 
 void GameSession::joinBattleground(uint32_t battlegroundId, uint32_t nowMs) {
@@ -446,12 +461,11 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
         }
         case SMSG_LFG_UPDATE_STATUS:
         case SMSG_LFG_UPDATE_PLAYER: {
-            const uint8_t update = r.u8();
+            r.u8();                         // update type
             const bool joined = r.u8() != 0;
             if (r.bad) return true;
             if (!joined) {
-                lfg.queued = lfg.proposal = false;
-                lfg.dungeonId = lfg.proposalId = 0;
+                lfg = LfgState();
             } else {
                 const bool queued = r.u8() != 0;
                 r.u8(); r.u8();             // no-partial-clear, achievements
@@ -465,8 +479,8 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 r.cstr();
                 if (r.bad) return true;
                 lfg.queued = queued;
+                lfg.active = !queued;
                 if (selected) lfg.dungeonId = selected;
-                if (update == 0 && !queued) lfg = LfgState();
             }
             return true;
         }
@@ -484,6 +498,7 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             if (r.bad) return true;
             lfg.proposal = !silent;
             lfg.queued = true;
+            lfg.active = false;
             lfg.proposalId = proposalId;
             lfg.dungeonId = dungeonEntry & 0x00FFFFFFu;
             return true;

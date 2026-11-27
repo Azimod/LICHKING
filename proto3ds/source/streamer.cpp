@@ -1997,6 +1997,7 @@ void streamerShutdown() {
     for (ObjWmoRead* r : g_objWmoReady) { free(r->data); delete r; }
     g_objWmoReady.clear();
     g_objWmoLoading.clear();
+    g_objWmoMissing.clear();
     // Displays still held by the caller (normally none): force-release.
     for (auto& [id, d] : std::unordered_map<uint32_t, CreatureDisplay*>(g_displays)) {
         d->refs = 1;

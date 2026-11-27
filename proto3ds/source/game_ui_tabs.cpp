@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include "game_ui.hpp"
@@ -321,8 +322,13 @@ void GameUi::drawMap(w3n::GameSession& g, const Input& in) {
             *sx = mx + (int)((u - u0) / span * mw);
             *sy = my + (int)((v - v0) / span * mh);
         } else {   // north (+x) up, west (+y) left
-            *sx = mx + mw / 2 - (int)((y - in.pos[1]) / yardsPerPx);
-            *sy = my + mh / 2 - (int)((x - in.pos[0]) / yardsPerPx);
+            const double screenX = mx + mw / 2 - std::trunc((static_cast<double>(y) - in.pos[1]) / yardsPerPx);
+            const double screenY = my + mh / 2 - std::trunc((static_cast<double>(x) - in.pos[0]) / yardsPerPx);
+            if (!std::isfinite(screenX) || !std::isfinite(screenY) ||
+                screenX < mx || screenX >= mx + mw || screenY < my || screenY >= my + mh)
+                return false;
+            *sx = static_cast<int>(screenX);
+            *sy = static_cast<int>(screenY);
         }
         return *sx >= mx && *sx < mx + mw && *sy >= my && *sy < my + mh;
     };

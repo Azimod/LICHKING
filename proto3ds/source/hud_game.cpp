@@ -1176,10 +1176,17 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         const int pw = l.text(x0 + fw, y, t + strlen(f), pc);
         if (fd[0]) l.text(x0 + fw + pw, y, fd, kGrey);
     }
-    if (g.lfg.queued || g.battleground.queued) {
-        l.fade = 255;
-        const uint32_t color = g.lfg.queued ? hudRgba(80, 235, 100) : hudRgba(60, 180, 255);
-        queueEye(l, kHudW - 32, 24, color);
+    if (g.lfg.proposal) {
+        const std::string ready = ui::tr("Dungeon ready!", "Подземелье готово!");
+        const int w = HudList::width(ready, ui::Font::Normal), h = HudList::lineHeight(ui::Font::Normal);
+        l.rect(kHudW / 2 - w / 2 - 4, 190, w + 8, h + 4, hudRgba(0, 0, 0, 190));
+        l.textCentered(kHudW / 2, 192, ready, kGold, true, ui::Font::Normal);
     }
+    const bool lfgEye = g.lfg.queued || g.lfg.proposal || g.lfg.active;
+    if (lfgEye) {
+        l.fade = 255;
+        queueEye(l, (kHudW - 26) / 2, 216, hudRgba(80, 235, 100));
+    }
+    if (g.battleground.queued) queueEye(l, kHudW - 32, 24, hudRgba(60, 180, 255));
 
 }

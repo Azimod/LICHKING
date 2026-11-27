@@ -511,6 +511,19 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
     drawPanel(g, in);
     list_.noClip();
     tabBar();
+    if (panel(g) == Panel::Tabs || panel(g) == Panel::LfgProposal) {
+        if (g.lfg.proposal) {
+            btn(80, 168, 160, 24, tr("Enter dungeon", "Войти в подземелье"), Act::LfgAccept, 0, Style::Primary, Font::Small);
+        } else if (g.lfg.active) {
+            const w3n::LfgDungeon* dungeon = g.lfgDungeon();
+            if (dungeon) {
+                const bool inside = g.mapId() == dungeon->mapId;
+                btn(80, 168, 160, 24, inside ? tr("Exit dungeon", "Выйти из подземелья")
+                                             : tr("Enter dungeon", "Войти в подземелье"),
+                    Act::LfgTeleport, 0, Style::Primary, Font::Small);
+            }
+        }
+    }
     if (bindArmed_ || drag_.active) {
         list_.clip(0, kTop, kTouchW, kContentH);
         crossbarPicker(g, in);

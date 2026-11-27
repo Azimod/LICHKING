@@ -256,5 +256,24 @@ int main(int argc, char** argv) {
     c.draw(l);
     c.png(argv[3]);
     printf("%zu quads at %u ms, %zu objects\n", l.q.size(), last, s.objects.all().size());
-    return 0;
+    s.lfg.queued = true;
+    s.lfg.proposal = true;
+    HudList ready;
+    hudBuildGame(ready, in);
+    bool readyEye = false, readyNotice = false;
+    for (const HudQuad& q : ready.q) {
+        readyEye = readyEye || (q.color == hudRgba(80, 235, 100) && q.x0 >= 187 && q.x1 <= 213 && q.y0 >= 218 && q.y1 <= 235);
+        readyNotice = readyNotice || (q.y0 == 190 && q.x0 < kHudW / 2 && q.x1 > kHudW / 2 && q.y1 > q.y0);
+    }
+    s.lfg.proposal = false;
+    s.lfg.queued = false;
+    s.lfg.active = true;
+    HudList active;
+    hudBuildGame(active, in);
+    bool activeEye = false;
+    for (const HudQuad& q : active.q)
+        activeEye = activeEye || (q.color == hudRgba(80, 235, 100) && q.x0 >= 187 && q.x1 <= 213 && q.y0 >= 218 && q.y1 <= 235);
+    printf("LFG HUD: ready eye %s, ready notice %s, active eye %s\n",
+           readyEye ? "PASS" : "FAIL", readyNotice ? "PASS" : "FAIL", activeEye ? "PASS" : "FAIL");
+    return readyEye && readyNotice && activeEye ? 0 : 1;
 }
