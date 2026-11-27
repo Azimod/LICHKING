@@ -14,7 +14,7 @@ enum : uint16_t {
     UPDATEFLAG_SELF = 0x0001, UPDATEFLAG_TRANSPORT = 0x0002, UPDATEFLAG_HAS_TARGET = 0x0004,
     UPDATEFLAG_UNKNOWN = 0x0008, UPDATEFLAG_LOWGUID = 0x0010, UPDATEFLAG_LIVING = 0x0020,
     UPDATEFLAG_STATIONARY_POSITION = 0x0040, UPDATEFLAG_VEHICLE = 0x0080, UPDATEFLAG_POSITION = 0x0100,
-    UPDATEFLAG_ROTATION = 0x0200,
+    UPDATEFLAG_ROTATION = 0x0200, UPDATEFLAG_NO_BIRTH_ANIM = 0x0400,
 };
 enum : uint8_t { UPD_VALUES = 0, UPD_MOVEMENT = 1, UPD_CREATE = 2, UPD_CREATE2 = 3, UPD_OUT_OF_RANGE = 4, UPD_NEAR = 5 };
 // WotLK MoveSplineFlag values.
@@ -432,10 +432,9 @@ bool ObjectTable::parseMovementBlock(Reader& r, WorldObject& o, uint32_t nowMs) 
     uint16_t uf = r.u16();
     constexpr uint16_t knownFlags = UPDATEFLAG_SELF | UPDATEFLAG_TRANSPORT | UPDATEFLAG_HAS_TARGET | UPDATEFLAG_UNKNOWN |
                                     UPDATEFLAG_LOWGUID | UPDATEFLAG_LIVING | UPDATEFLAG_STATIONARY_POSITION |
-                                    UPDATEFLAG_VEHICLE | UPDATEFLAG_POSITION | UPDATEFLAG_ROTATION;
-    const uint16_t positionFlags = uf & (UPDATEFLAG_LIVING | UPDATEFLAG_STATIONARY_POSITION | UPDATEFLAG_POSITION);
-    if (r.bad || (uf & ~knownFlags) ||
-        (positionFlags && (positionFlags & (uint16_t)(positionFlags - 1)))) {
+                                    UPDATEFLAG_VEHICLE | UPDATEFLAG_POSITION | UPDATEFLAG_ROTATION |
+                                    UPDATEFLAG_NO_BIRTH_ANIM;
+    if (r.bad || (uf & ~knownFlags)) {
         stats.lastError = "bad movement update flags";
         return false;
     }

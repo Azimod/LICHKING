@@ -2,6 +2,7 @@
 // dynamic objects (ground spell areas) and corpses, through ObjectTable with hand-built update blocks.
 #include "objects.hpp"
 #include "wire.hpp"
+#include "inflate.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -23,13 +24,13 @@ static void fields(Writer& w, std::initializer_list<std::pair<int, uint32_t>> f)
             for (auto& p : f) if (p.first == b * 32 + bit) w.u32(p.second);
 }
 
-static bool createGo(ObjectTable& ot, uint64_t guid, uint8_t updFlags, const float pos[4], bool transport, uint32_t progress,
+static bool createGo(ObjectTable& ot, uint64_t guid, uint16_t updFlags, const float pos[4], bool transport, uint32_t progress,
                      std::initializer_list<std::pair<int, uint32_t>> f, uint32_t nowMs) {
     Writer w;
     w.u32(1); w.u8(0);
     w.u8(3);   // CREATE2
     w.packedGuid(guid); w.u8(5);
-    w.u8(updFlags);
+    w.u16(updFlags);
     w.f32(pos[0]); w.f32(pos[1]); w.f32(pos[2]); w.f32(pos[3]);
     if (transport) w.u32(progress);
     fields(w, f);
@@ -45,7 +46,85 @@ static bool valuesBlock(ObjectTable& ot, uint64_t guid, std::initializer_list<st
     return ot.parseUpdate(w.b.data(), w.b.size(), nowMs);
 }
 
+static Bytes compressedUpdate(const Bytes& body) {
+    const uint16_t size = (uint16_t)body.size();
+    const uint16_t inverse = (uint16_t)~size;
+    Bytes zlib = {0x78, 0x01, 0x01, (uint8_t)size, (uint8_t)(size >> 8), (uint8_t)inverse, (uint8_t)(inverse >> 8)};
+    zlib.insert(zlib.end(), body.begin(), body.end());
+    const uint32_t checksum = adler32(body.data(), body.size());
+    zlib.push_back((uint8_t)(checksum >> 24));
+    zlib.push_back((uint8_t)(checksum >> 16));
+    zlib.push_back((uint8_t)(checksum >> 8));
+    zlib.push_back((uint8_t)checksum);
+    Writer packet;
+    packet.u32((uint32_t)body.size());
+    packet.raw(zlib);
+    return packet.b;
+}
+
 int main() {
+    // --------------------------------------------------------------- WotLK unit create flags
+    {
+        ObjectTable ot;
+        const uint64_t target = 0xF130000000000123ull, unit = 0xF130000000000456ull;
+        Writer w;
+        w.u32(1); w.u8(0);
+        w.u8(3);  // CREATE2
+        w.packedGuid(unit); w.u8(3);  // unit
+        w.u16(0x0020 | 0x0040 | 0x0008 | 0x0010 | 0x0004 | 0x0080 | 0x0400);
+        MovementInfo movement;
+        movement.flags = MoveFlag::Swimming;
+        movement.time = 1234;
+        movement.x = 11; movement.y = 22; movement.z = 33; movement.o = 1.25f;
+        writeMovementInfo(w, movement);
+        for (int i = 0; i < 9; ++i) w.f32((float)i + 0.5f);
+        w.u32(0);                         // UPDATEFLAG_UNKNOWN
+        w.u32(0x456);                     // UPDATEFLAG_LOWGUID
+        w.packedGuid(target);             // UPDATEFLAG_HAS_TARGET
+        w.u32(77); w.f32(2.5f);           // UPDATEFLAG_VEHICLE
+        fields(w, {{3, 123}, {23, 0x00010001}, {24, 80}, {32, 100}, {54, 6}, {55, 12}, {67, 456}, {68, 456}});
+        CHECK(ot.parseUpdate(w.b.data(), w.b.size(), 500));
+        const WorldObject* o = ot.find(unit);
+        CHECK(o && o->type == ObjType::Unit && o->hasPos);
+        CHECK(o && o->entry() == 123 && o->displayId() == 456 && o->field(UF::UNIT_NATIVEDISPLAYID) == 456);
+        CHECK(o && o->level() == 6 && o->health() == 80 && o->maxHealth() == 100);
+        CHECK(o && o->mv.flags == MoveFlag::Swimming && o->mv.time == 1234);
+        CHECK(o && o->mv.x == 11 && o->mv.y == 22 && o->mv.z == 33 && o->meleeVictim == target);
+        CHECK(o && o->speeds.walk == 0.5f && o->speeds.pitch == 8.5f);
+
+        Writer values;
+        values.u32(1); values.u8(0); values.u8(0); values.packedGuid(unit);
+        fields(values, {{24, 70}});
+        const Bytes compressed = compressedUpdate(values.b);
+        CHECK(ot.handle(ObjOp::SMSG_COMPRESSED_UPDATE_OBJECT, compressed, 501));
+        CHECK(ot.find(unit) && ot.find(unit)->health() == 70 && ot.stats.compressedPackets == 1);
+
+        // TrinityCore game objects combine stationary, position, low-GUID and rotation flags;
+        // UPDATEFLAG_POSITION takes precedence over stationary position.
+        const uint64_t go = 0xF110000000000789ull;
+        Writer gw;
+        gw.u32(1); gw.u8(0);
+        gw.u8(3); gw.packedGuid(go); gw.u8(5);
+        gw.u16(0x0040 | 0x0010 | 0x0100 | 0x0200);
+        gw.packedGuid(0);
+        gw.f32(4); gw.f32(5); gw.f32(6);  // world position
+        gw.f32(4); gw.f32(5); gw.f32(6);  // transport-relative position
+        gw.f32(0.75f); gw.f32(0.75f);     // world / transport orientation
+        gw.u32(0x789);                    // UPDATEFLAG_LOWGUID
+        gw.u64(0x0102030405060708ull);    // UPDATEFLAG_ROTATION
+        fields(gw, {{3, 987}, {8, 321}});
+        CHECK(ot.parseUpdate(gw.b.data(), gw.b.size(), 502));
+        o = ot.find(go);
+        CHECK(o && o->type == ObjType::GameObject && o->hasPos);
+        CHECK(o && o->entry() == 987 && o->displayId() == 321);
+        CHECK(o && o->mv.x == 4 && o->mv.y == 5 && o->mv.z == 6 && o->mv.o == 0.75f);
+
+        Writer gone;
+        gone.u32(1); gone.u8(0); gone.u8(4); gone.u32(1); gone.packedGuid(unit);
+        CHECK(ot.parseUpdate(gone.b.data(), gone.b.size(), 503));
+        CHECK(!ot.find(unit) && ot.find(go));
+    }
+
     // ---------------------------------------------------------------- elevator
     {
         ObjectTable ot;
@@ -60,6 +139,9 @@ int main() {
         const float st[4] = {-1000.0f, 200.0f, 50.0f, yaw};
         const float qz = std::sin(yaw / 2), qw = std::cos(yaw / 2);
         const uint64_t lift = 0x1F10000000000002ull;
+        ObjectTable::GoInfo liftInfo;
+        liftInfo.type = 11;
+        ot.setGoInfo(20650, liftInfo);
         CHECK(createGo(ot, lift, 0x40 | 0x02, st, true, 7000,
                        {{3, 20650}, {8, 455}, {10, fbits(0)}, {11, fbits(0)}, {12, fbits(qz)}, {13, fbits(qw)}, {14, 1}, {21, 11}}, 1000));
         const WorldObject* o = ot.find(lift);
@@ -105,12 +187,16 @@ int main() {
             w.u32(1); w.u8(0);
             w.u8(3);
             w.packedGuid(pl); w.u8(4);
-            w.u8(0x20);
-            w.u32(MoveFlag::OnTransport); w.u32(5000);
-            w.f32(9999); w.f32(9999); w.f32(9999); w.f32(0);
-            w.packedGuid(lift); w.f32(1.5f); w.f32(-0.5f); w.f32(0.25f); w.f32(0.0f);
-            w.u32(0);
-            for (int i = 0; i < 6; ++i) w.f32(7.0f);
+            w.u16(0x20);
+            MovementInfo passenger;
+            passenger.flags = MoveFlag::OnTransport;
+            passenger.time = 5000;
+            passenger.x = 9999; passenger.y = 9999; passenger.z = 9999;
+            passenger.transportGuid = lift;
+            passenger.tx = 1.5f; passenger.ty = -0.5f; passenger.tz = 0.25f;
+            passenger.transportSeat = 0;
+            writeMovementInfo(w, passenger);
+            for (int i = 0; i < 9; ++i) w.f32(7.0f);
             fields(w, {{3, 0}});
             CHECK(ot.parseUpdate(w.b.data(), w.b.size(), 21000));
         }
@@ -124,6 +210,9 @@ int main() {
         NEAR(pp[2], P.z + 0.25f, 1e-3f);
         // an elevator of an unknown entry stays where the server put it, and is not a pose
         const uint64_t lift2 = 0x1F10000000000003ull;
+        ObjectTable::GoInfo unknownLiftInfo;
+        unknownLiftInfo.type = 11;
+        ot.setGoInfo(99999, unknownLiftInfo);
         CHECK(createGo(ot, lift2, 0x40 | 0x02, st, true, 0, {{3, 99999}, {8, 456}, {21, 11}}, 1000));
         ot.tickTransports(1000);
         CHECK(!ot.transportPose(lift2));
@@ -151,18 +240,18 @@ int main() {
         o = ot.find(flat);
         CHECK(o && o->goRotation(q) && !o->goTilt(q));
         // all-zero rotation (not sent): neither
-        CHECK(createGo(ot, door, 0x40, pos, false, 0, {{3, 3}, {8, 9}, {14, 1}, {21, 0}}, 100));
+        CHECK(createGo(ot, door, 0x40, pos, false, 0, {{3, 3}, {8, 9}, {17, 1}}, 100));
         o = ot.find(door);
         CHECK(o && !o->goRotation(q) && !o->goTilt(q));
         // state: created closed, no change seen; then it opens
         CHECK(o && o->goType() == 0 && o->goState() == 1 && o->stateChangeMs == 0);
-        CHECK(valuesBlock(ot, door, {{14, 0}}, 5000));
+        CHECK(valuesBlock(ot, door, {{17, 0}}, 5000));
         o = ot.find(door);
         CHECK(o->goState() == 0 && o->stateChangeMs == 5000);
         // the same value again is not a change
-        CHECK(valuesBlock(ot, door, {{14, 0}}, 6000));
+        CHECK(valuesBlock(ot, door, {{17, 0}}, 6000));
         CHECK(ot.find(door)->stateChangeMs == 5000);
-        CHECK(valuesBlock(ot, door, {{14, 1}}, 9000));
+        CHECK(valuesBlock(ot, door, {{17, 1}}, 9000));
         CHECK(ot.find(door)->goState() == 1 && ot.find(door)->stateChangeMs == 9000);
         // a malformed rotation (NaN, huge) is refused
         CHECK(valuesBlock(ot, door, {{10, 0x7FC00000u}, {11, fbits(0)}, {12, fbits(0)}, {13, fbits(1)}}, 9500));
@@ -179,7 +268,7 @@ int main() {
             w.u32(1); w.u8(0);
             w.u8(3);
             w.packedGuid(dyn); w.u8(6);
-            w.u8(0x40);
+            w.u16(0x40);
             w.f32(100); w.f32(-50); w.f32(12); w.f32(0);
             fields(w, {{6, 0x1234}, {7, 0}, {9, 10187}, {10, fbits(8.0f)}, {11, fbits(100)}, {12, fbits(-50)}, {13, fbits(12)}});
             CHECK(ot.parseUpdate(w.b.data(), w.b.size(), 100));
@@ -195,10 +284,10 @@ int main() {
             w.u32(1); w.u8(0);
             w.u8(3);
             w.packedGuid(cor); w.u8(7);
-            w.u8(0x40);
+            w.u16(0x40);
             w.f32(5); w.f32(6); w.f32(7); w.f32(2.0f);
-            fields(w, {{6, 0x99}, {7, 0x10000}, {12, 1478}, {13, 1234u | (7u << 24)}, {20, 55u | (4u << 24)}, {32, 0x03020201u}, {33, 0x00010402u},
-                       {35, 0x5}});
+            fields(w, {{6, 0x99}, {7, 0x10000}, {10, 1478}, {11, 1234u | (7u << 24)}, {20, 55u | (4u << 24)},
+                       {30, 0x03020201u}, {31, 0x00010402u}, {33, 0x5}});
             CHECK(ot.parseUpdate(w.b.data(), w.b.size(), 100));
         }
         const WorldObject* c = ot.find(cor);
