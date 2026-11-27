@@ -224,8 +224,11 @@ int main() {
         CHECK(s.knowsSpell(2641) && s.petCanDismissHunter(), "Dismiss Pet in the book");
         sent.clear();
         CHECK(s.petDismissHunter(10740), "dismiss sent");
-        CHECK(sent.size() == 1 && sent[0].first == 0x12E && sent[0].second.size() == 6, "CMSG_CAST_SPELL 2641, mask 0");
-        if (sent.size() == 1 && sent[0].second.size() == 6) { Reader r(sent[0].second); CHECK(r.u32() == 2641 && r.u16() == 0, "bytes"); }
+        CHECK(sent.size() == 1 && sent[0].first == 0x12E && sent[0].second.size() == 10, "CMSG_CAST_SPELL 2641, mask 0");
+        if (sent.size() == 1 && sent[0].second.size() == 10) {
+            Reader r(sent[0].second);
+            CHECK(r.u8() == 0 && r.u32() == 2641 && r.u8() == 0 && r.u32() == 0, "bytes");
+        }
         bool abandoned = false;
         for (auto& p : sent) abandoned = abandoned || p.first == 0x176;
         CHECK(!abandoned, "Dismiss never abandons");

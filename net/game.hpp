@@ -212,7 +212,7 @@ const char* inventoryTypeName(uint32_t t);   // "Head", "Main Hand", "Bag" ...
 // equipped, 19..22 bag slots, 23..38 backpack), bag 19..22 = the bag in that slot (slot = index in the bag).
 constexpr uint8_t kBagSelf = 255;
 constexpr uint8_t kSlotBagFirst = 19, kSlotBackpackFirst = 23, kSlotBackpackEnd = 39;
-// 7.16: an applied item enchantment (ITEM_FIELD_ENCHANTMENT, 7 slots of id / left duration / charges).
+// 7.16: an applied item enchantment (ITEM_FIELD_ENCHANTMENT, 12 slots of id / left duration / charges).
 struct ItemEnchantView {
     uint32_t id = 0;
     int32_t leftMs = 0;     // 0 = permanent or no timer known
@@ -222,7 +222,7 @@ struct InvItem {
     uint8_t bag = kBagSelf, slot = 0;
     uint64_t guid = 0;
     uint32_t entry = 0, count = 1, durability = 0, maxDurability = 0;
-    ItemEnchantView enchant[7];
+    ItemEnchantView enchant[UF::ITEM_FIELD_ENCHANTMENT_COUNT];
     bool equipped() const { return bag == kBagSelf && slot < kSlotBagFirst; }
     bool isBagSlot() const { return bag == kBagSelf && slot >= kSlotBagFirst && slot < kSlotBackpackFirst; }
     // 7.17: the item carries a permanent or temporary enchantment (a lure on the pole, an oil on a weapon)
@@ -253,12 +253,22 @@ struct LootRoll {
 enum : uint8_t { kRollPass = 0, kRollNeed = 1, kRollGreed = 2 };
 
 // ---------------------------------------------------------------- gossip (stage 5.10)
-struct GossipOption { uint32_t index = 0; uint8_t icon = 0; bool coded = false; std::string text; };
-struct GossipQuest { uint32_t id = 0, icon = 0, level = 0; std::string title; };
+struct GossipOption {
+    uint32_t index = 0, boxMoney = 0;
+    uint8_t icon = 0;
+    bool coded = false;
+    std::string text, boxMessage;
+};
+struct GossipQuest {
+    uint32_t id = 0, icon = 0, flags = 0;
+    int32_t level = 0;
+    bool repeatable = false;
+    std::string title;
+};
 struct GossipMenu {
     bool open = false;
     uint64_t npc = 0;
-    uint32_t textId = 0;
+    uint32_t menuId = 0, textId = 0;
     std::string text;                   // from SMSG_NPC_TEXT_UPDATE (asked for automatically)
     std::vector<GossipOption> options;
     std::vector<GossipQuest> quests;    // icon = QuestMark (5 available, 3 incomplete, 4 completable ...)
@@ -267,7 +277,7 @@ struct GossipMenu {
 // ---------------------------------------------------------------- vendors (stage 5.13)
 // SMSG_LIST_INVENTORY (vMaNGOS WorldSession::SendListInventory): slot numbers count only the visible rows, from 1.
 struct VendorItem {
-    uint32_t slot = 0, entry = 0, displayId = 0, stock = 0, price = 0, maxDurability = 0, buyCount = 1;
+    uint32_t slot = 0, entry = 0, displayId = 0, stock = 0, price = 0, maxDurability = 0, buyCount = 1, extendedCost = 0;
     bool unlimited() const { return stock == 0xFFFFFFFFu; }
 };
 struct VendorWindow {
@@ -1127,6 +1137,7 @@ public:
     void closeStable() { stable = StableWindow(); }
 
 private:
+    uint8_t castCount_ = 0;
     bool handlePet(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     bool talentInfoSeen_ = false;
     uint32_t talentPointsFromInfo_ = 0;

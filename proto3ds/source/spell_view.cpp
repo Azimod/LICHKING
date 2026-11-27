@@ -126,7 +126,7 @@ void SpellView::update(w3n::GameSession& g, uint32_t nowMs, const float cam[3], 
         if (u.dist2 > sfx::Director::kRange * sfx::Director::kRange) continue;
         u.player = o.type == w3n::ObjType::Player;
         u.level = o.level();
-        u.dead = o.field(w3n::UF::UNIT_HEALTH) == 0;
+        u.dead = o.dead();
         u.lootable = (o.field(w3n::UF::UNIT_DYNAMIC_FLAGS) & 0x1) != 0;   // UNIT_DYNFLAG_LOOTABLE: for us
         u.channel = o.field(w3n::UF::UNIT_CHANNEL_SPELL);
         if (o.fields.size() > (size_t)w3n::UF::UNIT_FIELD_AURA + 48) {

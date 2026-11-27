@@ -1,8 +1,8 @@
-// game_vendor.cpp — vendors of GameSession (stage 5.13): the item list, buying, selling, buyback and repairs.
+// game_vendor.cpp — 3.3.5a vendor packets: the item list, buying, selling, buyback and repairs.
 //
-// Layouts from vMaNGOS (1.12.1):
+// Layouts from TrinityCore 3.3.5a:
 //   CMSG_LIST_INVENTORY u64 vendor -> SMSG_LIST_INVENTORY: u64 vendor, u8 count, count x {u32 slot (visible rows, from 1),
-//     u32 item, u32 display, u32 stock (0xFFFFFFFF unlimited), u32 price, u32 max durability, u32 buy count};
+//     u32 item, u32 display, i32 max count (0xFFFFFFFF unlimited), u32 price, u32 max durability, u32 buy count, u32 extended cost};
 //     count 0 is followed by a u8 error (0 = "vendor has no inventory") (WorldSession::SendListInventory).
 //   CMSG_BUY_ITEM: u64 vendor, u32 item, u8 count (bundles of buy count), u8 0 (Player::BuyItemFromVendor);
 //     SMSG_BUY_ITEM: u64 vendor, u32 slot, u32 new stock, u32 bought; SMSG_BUY_FAILED: u64 vendor, u32 item, u8 BuyResult.
@@ -225,11 +225,13 @@ bool GameSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs) {
             if (n == 0) {
                 v.noInventory = true;
             } else {
-                if ((size_t)n * 28 > r.left()) return true;
+                if ((size_t)n * 32 > r.left()) return true;
                 for (uint8_t i = 0; i < n; ++i) {
                     VendorItem it;
-                    it.slot = r.u32(); it.entry = r.u32(); it.displayId = r.u32(); it.stock = r.u32();
+                    it.slot = r.u32(); it.entry = r.u32(); it.displayId = r.u32();
+                    it.stock = static_cast<uint32_t>(static_cast<int32_t>(r.u32()));
                     it.price = r.u32(); it.maxDurability = r.u32(); it.buyCount = std::max<uint32_t>(1, r.u32());
+                    it.extendedCost = r.u32();
                     v.items.push_back(it);
                     itemInfo(it.entry);   // names for the window
                 }

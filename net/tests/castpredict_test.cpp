@@ -38,7 +38,7 @@ int main() {
     // the server confirms 120 ms later: the start moves half way
     {
         Writer w;
-        w.packedGuid(me); w.packedGuid(me); w.u32(133); w.u16(0); w.u32(3500); w.u16(0);
+        w.packedGuid(me); w.packedGuid(me); w.u8(1); w.u32(133); w.u32(0); w.u32(3500); w.u32(0);
         s.handle(0x131, w.b, 10120);
     }
     CHECK(s.cast.active && s.cast.durMs == 3500 && !s.cast.predicted, "confirmed");

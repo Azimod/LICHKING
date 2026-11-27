@@ -8,6 +8,7 @@ int main() {
     static_assert(UF::OBJECT_ENTRY == 3 && UF::UNIT_BYTES_0 == 23 && UF::UNIT_HEALTH == 24);
     static_assert(UF::UNIT_MAXHEALTH == 32 && UF::UNIT_LEVEL == 54 && UF::UNIT_FACTIONTEMPLATE == 55);
     static_assert(UF::UNIT_DISPLAYID == 67 && UF::UNIT_NATIVEDISPLAYID == 68 && UF::PLAYER_VISIBLE_ITEM_1_0 == 283);
+    static_assert(UF::UNIT_DYNAMIC_FLAGS == 79 && UF::UNIT_DYNFLAG_DEAD == 0x20);
     GameSession game;
     Talent talent;
     talent.id = 9001;
@@ -34,7 +35,13 @@ int main() {
     assert(game.handle(0x12A, initial.b, 1000));
     assert(game.spells.size() == 2);
     assert(game.spells[0] == 0x12345678 && game.spells[1] == 0x87654321);
+    assert(game.barSpells() == game.spells);
     assert(game.cooldownLeftMs(0x12345678, 1000) == 3000);
+    Writer staleBar;
+    staleBar.u32(34049);
+    for (int i = 1; i < 120; ++i) staleBar.u32(0);
+    assert(game.handle(0x129, staleBar.b, 1000));
+    assert(game.barSpells() == game.spells);
 
     Writer truncatedCooldowns;
     truncatedCooldowns.u8(0);
@@ -99,6 +106,73 @@ int main() {
     game.tap = [&](uint32_t, int direction, uint16_t op, const Bytes& payload) {
         if (direction == 1) { sentOpcode = op; sent = payload; }
     };
+    game.setTarget(0xF130000045000101ull, 2000);
+    assert(game.castSpell(0x87654321, 2000));
+    assert(sentOpcode == 0x12E);
+    {
+        Reader cast(sent);
+        assert(cast.u8() == 0);
+        assert(cast.u32() == 0x87654321);
+        assert(cast.u8() == 0);
+        assert(cast.u32() == 0x2);
+        assert(cast.packedGuid() == 0xF130000045000101ull);
+        assert(!cast.bad && cast.left() == 0);
+    }
+    game.cast = CastState();
+    const float destination[3] = {1.0f, 2.0f, 3.0f};
+    assert(game.castSpellAt(0x87654321, destination, 2100));
+    {
+        Reader cast(sent);
+        assert(cast.u8() == 1);
+        assert(cast.u32() == 0x87654321);
+        assert(cast.u8() == 0);
+        assert(cast.u32() == 0x40);
+        assert(cast.packedGuid() == 0);
+        assert(cast.f32() == 1.0f && cast.f32() == 2.0f && cast.f32() == 3.0f);
+        assert(!cast.bad && cast.left() == 0);
+    }
+
+    Writer gossip;
+    gossip.u64(0xF130000045000102ull);
+    gossip.u32(77); gossip.u32(88); gossip.u32(1);
+    gossip.u32(5); gossip.u8(1); gossip.u8(1); gossip.u32(25);
+    gossip.cstr("Browse wares"); gossip.cstr("Spend 25 copper?");
+    gossip.u32(1);
+    gossip.u32(123); gossip.u32(5); gossip.u32(static_cast<uint32_t>(-2)); gossip.u32(0x40); gossip.u8(1);
+    gossip.cstr("A signed-level quest");
+    assert(game.handle(0x17D, gossip.b, 2100));
+    assert(game.gossip.open && game.gossip.menuId == 77 && game.gossip.textId == 88);
+    assert(game.gossip.options.size() == 1 && game.gossip.options[0].coded && game.gossip.options[0].boxMoney == 25);
+    assert(game.gossip.options[0].text == "Browse wares" && game.gossip.options[0].boxMessage == "Spend 25 copper?");
+    assert(game.gossip.quests.size() == 1 && game.gossip.quests[0].level == -2 &&
+           game.gossip.quests[0].flags == 0x40 && game.gossip.quests[0].repeatable);
+    game.selectGossip(0, 2200);
+    {
+        Reader select(sent);
+        assert(sentOpcode == 0x17C && select.u64() == 0xF130000045000102ull);
+        assert(select.u32() == 77 && select.u32() == 5 && !select.bad && select.left() == 0);
+    }
+
+    Writer vendor;
+    vendor.u64(0xF130000045000103ull);
+    vendor.u8(1);
+    vendor.u32(1); vendor.u32(159); vendor.u32(1234); vendor.u32(0xFFFFFFFFu);
+    vendor.u32(25); vendor.u32(60); vendor.u32(5); vendor.u32(0xAABBCCDD);
+    assert(game.handle(0x19F, vendor.b, 2300));
+    assert(game.vendor.open && game.vendor.items.size() == 1);
+    assert(game.vendor.items[0].unlimited() && game.vendor.items[0].buyCount == 5 &&
+           game.vendor.items[0].extendedCost == 0xAABBCCDD);
+
+    WorldObject deadUnit;
+    deadUnit.type = ObjType::Unit;
+    deadUnit.fields.resize(UF::UNIT_DYNAMIC_FLAGS + 1);
+    deadUnit.fields[UF::UNIT_HEALTH] = 100;
+    deadUnit.fields[UF::UNIT_DYNAMIC_FLAGS] = UF::UNIT_DYNFLAG_DEAD;
+    assert(deadUnit.dead());
+    deadUnit.fields[UF::UNIT_DYNAMIC_FLAGS] = 0;
+    deadUnit.fields[UF::UNIT_HEALTH] = 0;
+    assert(deadUnit.dead());
+
     Writer sync;
     sync.u32(0xAABBCCDD);
     sync.u32(0x01020304);

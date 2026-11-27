@@ -24,7 +24,7 @@ enum : uint16_t {
     MSG_LIST_STABLED_PETS = 0x26F, CMSG_STABLE_PET = 0x270, CMSG_UNSTABLE_PET = 0x271, CMSG_BUY_STABLE_SLOT = 0x272,
     SMSG_STABLE_RESULT = 0x273, CMSG_STABLE_SWAP_PET = 0x275, SMSG_PET_BROKEN = 0x2AF, SMSG_PET_ACTION_FEEDBACK = 0x2C6,
     CMSG_PET_STOP_ATTACK = 0x2EA, CMSG_PET_SPELL_AUTOCAST = 0x2F3, SMSG_PET_ACTION_SOUND = 0x324,
-    CMSG_CAST_SPELL_PET = 0x12E,   // CMSG_CAST_SPELL
+    CMSG_CAST_SPELL = 0x12E,
     SMSG_PET_TAME_FAILURE = 0x173,  // 7.07: u8 PetTameFailureReason - also Call Pet's answer when there is no pet / it is dead
 };
 constexpr uint32_t kHappinessStep = 333000;
@@ -111,12 +111,13 @@ bool GameSession::petDismissHunter(uint32_t nowMs) {
     if (!petGuid()) { error("You have no pet", Vocal::None, nowMs); return false; }
     if (!knowsSpell(kSpellDismissPet)) { fail("You do not know Dismiss Pet.", nowMs); return false; }
     if (cast.active && nowMs - cast.startMs < 400) return false;
-    // CMSG_CAST_SPELL u32 spell, u16 mask 0: the spell's own target is the pet (not our selected unit: castSpell would check
-    // the range to that one and could refuse)
+    // The spell's implicit target is the pet, not our selected unit.
     Writer w;
+    w.u8(castCount_++);
     w.u32(kSpellDismissPet);
-    w.u16(0);
-    send(CMSG_CAST_SPELL_PET, w.b, nowMs);
+    w.u8(0);
+    w.u32(0);
+    send(CMSG_CAST_SPELL, w.b, nowMs);
     return true;
 }
 
@@ -296,10 +297,12 @@ bool GameSession::feedPet(const InvItem& food, uint32_t nowMs) {
         if (sp == kSpellFeedPet || spellNames.name(sp) == "Feed Pet") { feedId = sp; if (sp == kSpellFeedPet) break; }
     if (cast.active && nowMs - cast.startMs < 400) return false;
     Writer w;
+    w.u8(castCount_++);
     w.u32(feedId);
-    w.u16(0x10);                 // TARGET_FLAG_ITEM
+    w.u8(0);
+    w.u32(0x10);                 // TARGET_FLAG_ITEM
     w.packedGuid(food.guid);
-    send(CMSG_CAST_SPELL_PET, w.b, nowMs);
+    send(CMSG_CAST_SPELL, w.b, nowMs);
     cast.active = true;
     cast.spell = feedId;
     cast.startMs = nowMs;

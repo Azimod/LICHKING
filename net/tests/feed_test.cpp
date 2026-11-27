@@ -97,12 +97,17 @@ int main() {
     out.clear();
     CHECK(s.feedPet(src, 2000), "Feed Pet sends the cast");
     CHECK(out.size() == 1 && out[0].first == 0x12E, "CMSG_CAST_SPELL");
-    if (out.size() == 1 && out[0].second.size() >= 6) {
+    if (out.size() == 1 && out[0].second.size() >= 10) {
         Reader r(out[0].second);
+        const uint8_t castCount = r.u8();
         const uint32_t spell = r.u32();
-        const uint16_t mask = r.u16();
+        const uint8_t castFlags = r.u8();
+        const uint32_t mask = r.u32();
+        const uint64_t itemGuid = r.packedGuid();
+        CHECK(castCount == 0 && castFlags == 0, "cast count and flags");
         CHECK(spell == GameSession::kSpellFeedPet, "spell 6991 (%u)", spell);
         CHECK(mask == 0x10, "TARGET_FLAG_ITEM (0x%x)", mask);
+        CHECK(itemGuid == cooked && !r.bad && r.left() == 0, "packed food item target");
     }
 
     std::printf("%d ok, %d failed\n", g_ok, g_fail);

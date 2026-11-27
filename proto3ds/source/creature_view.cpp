@@ -302,7 +302,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         if (airborne && !wasAirborne_ && !riding) {
             int s = findSeq(blob, {W3D_ANIM_JUMP_START});
             if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
-        } else if (!airborne && wasAirborne_ && !moving && !riding) {
+        } else if (!airborne && wasAirborne_ && !riding) {
             int s = findSeq(blob, {W3D_ANIM_JUMP_END});
             if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
         }

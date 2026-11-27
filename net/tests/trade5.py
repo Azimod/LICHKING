@@ -78,19 +78,18 @@ class WorldTrade(WorldLife):
         self.next_low = 1
         self.items, self.slots = {}, {}
         self.coinage = 1500
-        f = unit_fields(me, 0, 5, 120, 49); f[2] = 0x19; f[716] = 10; f[717] = 400
-        f[35] = 1                                           # FACTIONTEMPLATE: human player
-        f[36] = 1 | (1 << 8); f[190] = 0; f[193] = 0x03080601; f[194] = 0x02; f[COIN] = self.coinage
+        f = unit_fields(me, 0, 5, 120, 49); f[2] = 0x19; f[23] = 1 | (1 << 8); f[716] = 10; f[717] = 400
+        f[55] = 1                                           # FACTIONTEMPLATE: human player
+        f[153] = 0x03080601; f[154] = 0x02; f[150] = 0; f[COIN] = self.coinage
         # stage 5.16: a cancelable buff in slot 0 and a debuff in slot 32 (SpellAuraHolder::SetAura / SetAuraFlag)
-        f[47] = 1127; f[95] = 0x9; f[47 + 32] = 6788
         blocks = []
         def add(bag, slot, entry, count=1, dur=None):
             g = ITEM_HI | (700 + self.next_low); self.next_low += 1
             self.items[g] = [entry, count]; self.slots[(bag, slot)] = g
             mx = ITEMS[entry][8]
             fl = {0: g & 0xFFFFFFFF, 1: g >> 32, 2: 0x3, 3: entry, 4: 1.0, 6: me & 0xFFFFFFFF, 7: me >> 32,
-                  8: me & 0xFFFFFFFF, 9: me >> 32, 14: count, 46: mx if dur is None else dur, 47: mx}
-            blocks.append(create(g, 1, b"\x10" + struct.pack("<I", 1), fl))
+                  8: me & 0xFFFFFFFF, 9: me >> 32, 14: count, 60: mx if dur is None else dur, 61: mx}
+            blocks.append(create(g, 1, struct.pack("<HI", 0x10, 1), fl))
             f[INV + 2 * slot] = g & 0xFFFFFFFF; f[INV + 2 * slot + 1] = g >> 32
             return g
         self.sword = add(255, 15, 25, 1, dur=10)             # worn sword: 10/20, repair costs 15c
@@ -104,7 +103,7 @@ class WorldTrade(WorldLife):
         self.units = {}
         def unit(name, entry, low, npc, tmpl, uflags, dx, dy, lvl=5):
             g = CREATURE_GUID(entry, low)
-            uf = unit_fields(g, entry, lvl, 100, 300 + entry); uf[147] = npc; uf[35] = tmpl; uf[46] = uflags
+            uf = unit_fields(g, entry, lvl, 100, 300 + entry); uf[82] = npc; uf[55] = tmpl; uf[59] = uflags
             blocks.append(create(g, 3, living_block(0x08, 0, (SPAWN[0] + dx, SPAWN[1] + dy, SPAWN[2]), 1.0), uf))
             self.units[name] = g
             return g
@@ -129,13 +128,18 @@ class WorldTrade(WorldLife):
             gf = {0: g & 0xFFFFFFFF, 1: g >> 32, 2: 0x21, 3: entry, 4: 1.0, 8: 300 + typ, 14: 1, 19: dyn, 21: typ}
             blocks.append(create(g, 5, position_block(UF_ALL, (SPAWN[0] + dx, SPAWN[1] + dy, SPAWN[2]), 0.0), gf))
         self.send(0x0A9, update_packet(blocks))
+        self.send(0x496, packguid(me) + struct.pack("<BIBBBII", 0, 1127, 0x38, 60, 1, 1800000, 1800000))
+        self.send(0x496, packguid(me) + struct.pack("<BIBBB", 32, 6788, 0xA0, 60, 1) +
+                  packguid(0x99) + struct.pack("<II", 0, 0))
         self.send(0x137, struct.pack("<BI", 0, 1800000))     # SMSG_UPDATE_AURA_DURATION: 30 min of Well Fed
         # the wolf: Rend x3 on it (slot 32, AURAAPPLICATIONS byte = stacks - 1) and its target is us
-        self.send(0x0A9, update_packet([values(wolf, {47 + 32: 772, 113 + 8: 2, 16: self.me & 0xFFFFFFFF, 17: self.me >> 32})]))
+        self.send(0x0A9, update_packet([values(wolf, {18: self.me & 0xFFFFFFFF, 19: self.me >> 32})]))
+        self.send(0x496, packguid(wolf) + struct.pack("<BIBBB", 32, 772, 0xA8, 60, 3) +
+                  struct.pack("<II", 30000, 30000))
         # two Horde players: one not flagged for PvP, one flagged
         self.horde = 0x77; self.pvp = 0x78
         for g, flags in ((self.horde, 0), (self.pvp, 0x1000)):
-            of = unit_fields(g, 0, 7, 140, 51); of[2] = 0x19; of[35] = 2; of[36] = 2 | (1 << 8); of[46] = flags
+            of = unit_fields(g, 0, 7, 140, 51); of[2] = 0x19; of[55] = 2; of[153] = 2 | (1 << 8); of[59] = flags
             self.send(0x0A9, update_packet([create(g, 4, living_block(0x10, 0, (SPAWN[0] - 12, SPAWN[1] + (g - 0x77) * 3, SPAWN[2]), 0.0), of)]))
         # the reputation list: Stormwind (7) visible, Defias Brotherhood (13) at war, Booty Bay (20) visible +2000
         reps = [(0, 0)] * 64
@@ -198,10 +202,13 @@ class WorldTrade(WorldLife):
         self.send(0x198, struct.pack("<I", 7))               # SMSG_QUESTUPDATE_COMPLETE
         self.send(0x0A9, update_packet([self.qlog_values()]))
     def gossip(self, g, text_id, options, quests):
-        b = struct.pack("<QII", g, text_id, len(options))
-        for i, (icon, text) in enumerate(options): b += struct.pack("<IBB", i, icon, 0) + text.encode() + b"\0"
+        menu_id = text_id + 1000
+        b = struct.pack("<QIII", g, menu_id, text_id, len(options))
+        for i, (icon, text) in enumerate(options):
+            b += struct.pack("<IBBI", i, icon, 0, 0) + text.encode() + b"\0\0"
         b += struct.pack("<I", len(quests))
-        for qid, icon in quests: b += struct.pack("<III", qid, icon, QUESTS[qid][1]) + QUESTS[qid][0].encode() + b"\0"
+        for qid, icon in quests:
+            b += struct.pack("<IIiIB", qid, icon, QUESTS[qid][1], 0, 0) + QUESTS[qid][0].encode() + b"\0"
         self.send(0x17D, b)
     def details(self, g, qid):
         title, lvl, obj, det, kills, items, money, xp, choices = QUESTS[qid]
@@ -313,7 +320,8 @@ class WorldTrade(WorldLife):
                 self.err(f"gossip with {g:x}")
             return True
         if op == 0x17C:                                # CMSG_GOSSIP_SELECT_OPTION
-            g, opt = struct.unpack_from("<QI", body)
+            g, menu, opt = struct.unpack_from("<QII", body)
+            if menu not in (1001, 1002, 1003, 1004): self.err(f"gossip menu id {menu}")
             if g == self.danil and opt == 0:
                 self.list_inventory(g)
             elif g == self.trainer and opt == 0:
@@ -455,7 +463,7 @@ class WorldTrade(WorldLife):
             sp, = struct.unpack("<I", body)
             T["aura_cancels"].append(sp)
             if sp != 1127: self.err(f"cancel of aura {sp}"); return True
-            self.send(0x0A9, update_packet([values(self.me, {47: 0, 95: 0})]))
+            self.send(0x496, packguid(self.me) + struct.pack("<BI", 0, 0))
             return True
         if op == 0x1B0:                                # CMSG_TRAINER_LIST u64
             g, = struct.unpack("<Q", body)
@@ -483,7 +491,7 @@ class WorldTrade(WorldLife):
             T["repairs"].append(item)
             if g != self.danil or item != 0: self.err("repair: not the vendor / not 'all'"); return True
             self.coinage -= 15
-            self.send(0x0A9, update_packet([values(self.sword, {46: 20}), values(self.me, {COIN: self.coinage})]))
+            self.send(0x0A9, update_packet([values(self.sword, {60: 20}), values(self.me, {COIN: self.coinage})]))
             return True
         return super().client_packet(op, body)
 
@@ -500,7 +508,7 @@ class WorldTrade(WorldLife):
         rows = [(159, 25, 0xFFFFFFFF, 5), (2947, 15, self.vendor_stock[2947], 1), (999, 1000000, 0xFFFFFFFF, 1)]
         b = struct.pack("<QB", g, len(rows))
         for i, (e, price, stock, bc) in enumerate(rows):
-            b += struct.pack("<IIIIIII", i + 1, e, 1000 + e, stock, price, ITEMS[e][8], bc)
+            b += struct.pack("<IIIIIIII", i + 1, e, 1000 + e, stock, price, ITEMS[e][8], bc, 0)
         self.send(0x19F, b)
 
     def finish(self):

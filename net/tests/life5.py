@@ -7,8 +7,8 @@ Independent Python implementation of the vanilla 1.12.1 server side, written fro
   NpcTextUpdate, Player::BuildPlayerRepop (ghost flag, corpse, reclaim delay, water walking, graveyard teleport),
   HandleReclaimCorpseOpcode (39 yd, delay), spirit healer (gossip -> SPIRIT_HEALER_CONFIRM -> ACTIVATE),
   ResurrectRequest / CMSG_RESURRECT_RESPONSE, MoveFlagChangeAck (u64 guid, counter, MovementInfo, u32 apply).
-Update field indices from vMaNGOS UpdateFields_1_12_1.h (PLAYER_FLAGS 190, INV_SLOT_HEAD 486, COINAGE 1176,
-ITEM stack 14 / durability 46,47, CONTAINER num slots 48 / slot 1 at 50, CORPSE owner 6).
+Update field indices follow TrinityCore 3.3.5a (PLAYER_FLAGS 150, INV_SLOT_HEAD 324, COINAGE 1170,
+ITEM stack 14 / durability 60,61, CONTAINER num slots 64 / slot 1 at 66, CORPSE owner 6).
 """
 import math, struct, time
 
@@ -16,7 +16,7 @@ from stage5 import (World5, RESULTS5, SPAWN, CREATURE_GUID, create, values, upda
                     living_block, position_block, packguid, unpackguid, movement_info, UF_SELF, UF_ALL, UF_HIGHGUID)
 
 F_WATERWALK = 0x10000000
-INV, COIN, PFLAGS = 486, 1176, 190
+INV, COIN, PFLAGS = 324, 1170, 150
 ITEM_HI, CORPSE_HI = 0x4000000000000000, 0xF101000000000000
 
 # entry: (name, class, subclass, quality, inventory type, stack, container slots, on-use spell, durability, sell)
@@ -71,35 +71,35 @@ class WorldLife(World5):
         self.items = {}            # guid -> [entry, count]
         self.slots = {}            # (bag, slot) -> guid; bag 255 = character, 19 = the pouch
         self.coinage = 1234
-        f = unit_fields(me, 0, 5, 60, 49); f[2] = 0x19; f[716] = 10; f[717] = 400
-        f[36] = 1 | (1 << 8); f[PFLAGS] = 0; f[193] = 0x03080601; f[194] = 0x02; f[COIN] = self.coinage
+        f = unit_fields(me, 0, 5, 60, 49); f[2] = 0x19; f[23] = 1 | (1 << 8); f[716] = 10; f[717] = 400
+        f[153] = 0x03080601; f[154] = 0x02; f[PFLAGS] = 0; f[COIN] = self.coinage
         blocks = []
         def add(bag, slot, entry, count=1, container=False):
             g = ITEM_HI | (500 + self.next_low); self.next_low += 1
             self.items[g] = [entry, count]; self.slots[(bag, slot)] = g
             fl = {0: g & 0xFFFFFFFF, 1: g >> 32, 2: 0x7 if container else 0x3, 3: entry, 4: 1.0, 6: me & 0xFFFFFFFF, 7: me >> 32,
-                  8: me & 0xFFFFFFFF, 9: me >> 32, 14: count, 46: ITEMS[entry][8], 47: ITEMS[entry][8]}
-            if container: fl[48] = ITEMS[entry][6]
+                  8: me & 0xFFFFFFFF, 9: me >> 32, 14: count, 60: ITEMS[entry][8], 61: ITEMS[entry][8]}
+            if container: fl[64] = ITEMS[entry][6]
             return g, fl
         layout = [(255, 15, 25, 1), (255, 3, 38, 1), (255, 23, 117, 4), (255, 24, 6948, 1), (255, 25, 6125, 1)]
         for bag, slot, entry, count in layout:
             g, fl = add(bag, slot, entry, count)
-            blocks.append(create(g, 1, b"\x10" + struct.pack("<I", 1), fl))
+            blocks.append(create(g, 1, struct.pack("<HI", 0x10, 1), fl))
             f[INV + 2 * slot] = g & 0xFFFFFFFF; f[INV + 2 * slot + 1] = g >> 32
         pouch, pf = add(255, 19, 4496, 1, container=True)
         f[INV + 38] = pouch & 0xFFFFFFFF; f[INV + 39] = pouch >> 32
         linen, lf = add(19, 0, 2589, 2)
         lf[8] = pouch & 0xFFFFFFFF; lf[9] = pouch >> 32
-        pf[50] = linen & 0xFFFFFFFF; pf[51] = linen >> 32
-        blocks.append(create(pouch, 2, b"\x10" + struct.pack("<I", 1), pf))
-        blocks.append(create(linen, 1, b"\x10" + struct.pack("<I", 1), lf))
+        pf[66] = linen & 0xFFFFFFFF; pf[67] = linen >> 32
+        blocks.append(create(pouch, 2, struct.pack("<HI", 0x10, 1), pf))
+        blocks.append(create(linen, 1, struct.pack("<HI", 0x10, 1), lf))
         blocks.insert(0, create(me, 4, living_block(UF_SELF | UF_ALL, 0, SPAWN, 3.07), f, two=True))
         # a dead, lootable wolf at our feet and Marshal McBride (gossip + quest giver) 3.6 yd away
         self.wolf = CREATURE_GUID(69, 300)
-        wf = unit_fields(self.wolf, 69, 3, 0, 669); wf[143] = 1
+        wf = unit_fields(self.wolf, 69, 3, 0, 669); wf[79] = 1
         blocks.append(create(self.wolf, 3, living_block(UF_HIGHGUID, 0, (SPAWN[0] + 2, SPAWN[1] + 1, SPAWN[2]), 1.0), wf))
         self.marshal = CREATURE_GUID(197, 5)
-        mf = unit_fields(self.marshal, 197, 10, 500, 3258); mf[147] = 0x3
+        mf = unit_fields(self.marshal, 197, 10, 500, 3258); mf[82] = 0x3
         blocks.append(create(self.marshal, 3, living_block(UF_HIGHGUID, 0, (SPAWN[0] + 3, SPAWN[1] - 2, SPAWN[2]), 1.0), mf))
         self.send(0x0A9, update_packet(blocks))
         of = unit_fields(self.other, 0, 7, 140, 50); of[2] = 0x19
@@ -135,8 +135,8 @@ class WorldLife(World5):
         self.items[g] = [entry, count]
         dur = ITEMS.get(entry, ("", 0, 0, 0, 0, 1, 0, 0, 0, 0))[8]
         fl = {0: g & 0xFFFFFFFF, 1: g >> 32, 2: 0x3, 3: entry, 4: 1.0, 6: self.me & 0xFFFFFFFF, 7: self.me >> 32,
-              8: self.me & 0xFFFFFFFF, 9: self.me >> 32, 14: count, 46: dur, 47: dur}
-        return g, create(g, 1, b"\x10" + struct.pack("<I", 1), fl)
+              8: self.me & 0xFFFFFFFF, 9: self.me >> 32, 14: count, 60: dur, 61: dur}
+        return g, create(g, 1, struct.pack("<HI", 0x10, 1), fl)
     def flag_change(self, op, ack, apply):
         self.counter += 1
         self.pending_flag = (ack, self.counter, apply)
@@ -156,7 +156,7 @@ class WorldLife(World5):
         self.death += 1; L["deaths"] = self.death
         self.dead = True
         self.death_pos = (self.pos[0], self.pos[1], SPAWN[2])
-        self.send(0x0A9, update_packet([values(self.me, {22: 0})]))
+        self.send(0x0A9, update_packet([values(self.me, {24: 0})]))
         if self.death == 3:
             self.events.append((self.now() + 1.0, self.offer_resurrect))
     def offer_resurrect(self):
@@ -165,7 +165,7 @@ class WorldLife(World5):
     def revive(self, how, hp):
         self.dead = self.ghost = False
         L["revived"].append(how)
-        self.send(0x0A9, update_packet([values(self.me, {22: hp, PFLAGS: 0})]))
+        self.send(0x0A9, update_packet([values(self.me, {24: hp, PFLAGS: 0})]))
         if how != "resurrect":
             self.flag_change(0x0DF, 0x2D0, 0)          # SMSG_MOVE_LAND_WALK
             self.force_speed(7.0)
@@ -310,14 +310,15 @@ class WorldLife(World5):
             L["gossip"].append(["hello", g & 0xFFFFFF])
             if g == self.marshal:
                 if self.dead or self.ghost: self.err("talking to the marshal while dead")
-                b = struct.pack("<QII", g, 68, 2)
-                b += struct.pack("<IBB", 0, 0, 0) + b"Tell me about Northshire.\0"
-                b += struct.pack("<IBB", 1, 3, 0) + b"Train me.\0"
-                b += struct.pack("<I", 1) + struct.pack("<III", 783, 2, 1) + b"A Threat Within\0"
+                b = struct.pack("<QIII", g, 68, 68, 2)
+                b += struct.pack("<IBBI", 0, 0, 0, 0) + b"Tell me about Northshire.\0\0"
+                b += struct.pack("<IBBI", 1, 3, 0, 0) + b"Train me.\0\0"
+                b += struct.pack("<I", 1) + struct.pack("<IIiIB", 783, 2, 1, 0, 0) + b"A Threat Within\0"
                 self.send(0x17D, b)
             elif g == self.healer:
                 if not self.ghost: self.err("spirit healer gossip while alive")
-                self.send(0x17D, struct.pack("<QII", g, 0, 1) + struct.pack("<IBB", 0, 4, 0) + b"Return me to life.\0" + struct.pack("<I", 0))
+                self.send(0x17D, struct.pack("<QIII", g, 0, 0, 1) +
+                          struct.pack("<IBBI", 0, 4, 0, 0) + b"Return me to life.\0\0" + struct.pack("<I", 0))
             else:
                 self.err(f"gossip with {g:x}")
             return True
@@ -330,14 +331,16 @@ class WorldLife(World5):
                 b += struct.pack("<f", 1.0 if i == 0 else 0.0) + txt + b"\0" + struct.pack("<I", 0) + b"\0" * 24
             self.send(0x180, b)
             return True
-        if op == 0x17C:                                # CMSG_GOSSIP_SELECT_OPTION: u64 guid, u32 option
-            if len(body) != 12: self.err(f"GOSSIP_SELECT size {len(body)}")
-            g, opt = struct.unpack_from("<QI", body)
+        if op == 0x17C:                                # CMSG_GOSSIP_SELECT_OPTION: u64 guid, u32 menu, u32 option
+            if len(body) != 16: self.err(f"GOSSIP_SELECT size {len(body)}")
+            g, menu, opt = struct.unpack_from("<QII", body)
             L["gossip"].append(["select", g & 0xFFFFFF, opt])
             if g == self.marshal:
+                if menu != 68: self.err(f"marshal gossip menu {menu}")
                 self.send(0x17E, b"")                  # SMSG_GOSSIP_COMPLETE
                 self.events.append((self.now() + 0.7, self.kill_me))   # first death
             elif g == self.healer:
+                if menu != 0: self.err(f"healer gossip menu {menu}")
                 self.send(0x222, struct.pack("<Q", g))   # spell 17251: SMSG_SPIRIT_HEALER_CONFIRM
             return True
         if op == 0x15A:                                # CMSG_REPOP_REQUEST: no body
@@ -347,7 +350,7 @@ class WorldLife(World5):
             self.ghost = True
             self.corpse = CORPSE_HI | self.death
             cf = {0: self.corpse & 0xFFFFFFFF, 1: self.corpse >> 32, 2: 0x81, 3: 0, 4: 1.0, 6: self.me & 0xFFFFFFFF, 7: self.me >> 32}
-            self.send(0x0A9, update_packet([values(self.me, {22: 1, PFLAGS: 0x10}),
+            self.send(0x0A9, update_packet([values(self.me, {24: 1, PFLAGS: 0x10}),
                                             create(self.corpse, 7, position_block(UF_ALL, self.death_pos, 0.0), cf)]))
             self.reclaim_at = self.now() + 2.0
             self.send(0x269, struct.pack("<I", 2000))   # SMSG_CORPSE_RECLAIM_DELAY
@@ -358,7 +361,7 @@ class WorldLife(World5):
             else:
                 gy = (SPAWN[0] - 30, SPAWN[1] + 20, SPAWN[2])
                 self.healer = CREATURE_GUID(6491, 400)
-                hf = unit_fields(self.healer, 6491, 60, 4000, 5233); hf[147] = 0x21
+                hf = unit_fields(self.healer, 6491, 60, 4000, 5233); hf[82] = 0x21
                 self.send(0x0A9, update_packet([create(self.healer, 3, living_block(UF_HIGHGUID, 0, (gy[0] + 3, gy[1], gy[2]), 3.1), hf)]))
             self.teleport_to(gy)
             return True

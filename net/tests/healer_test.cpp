@@ -34,8 +34,10 @@ static void create(GameSession& s, uint64_t guid, uint8_t type, bool self, std::
 
 static Bytes gossip(uint64_t npc, int options) {
     Writer w;
-    w.u64(npc); w.u32(0); w.u32((uint32_t)options);
-    for (int i = 0; i < options; ++i) { w.u32((uint32_t)i); w.u8(0); w.u8(0); w.cstr("Return me to life."); }
+    w.u64(npc); w.u32(0); w.u32(0); w.u32((uint32_t)options);
+    for (int i = 0; i < options; ++i) {
+        w.u32((uint32_t)i); w.u8(0); w.u8(0); w.u32(0); w.cstr("Return me to life."); w.cstr("");
+    }
     w.u32(0);
     return w.b;
 }
@@ -54,7 +56,10 @@ int main() {
         sent.clear();
         s.handle(0x17D, gossip(healer, 1), 200);
         bool selected = false;
-        for (auto& p : sent) if (p.first == 0x17C) { Reader r(p.second); selected = r.u64() == healer && r.u32() == 0; }
+        for (auto& p : sent) if (p.first == 0x17C) {
+            Reader r(p.second);
+            selected = r.u64() == healer && r.u32() == 0 && r.u32() == 0 && !r.bad && r.left() == 0;
+        }
         if (ghost) CHECK(selected && !s.gossip.open, "ghost: the healer's option is chosen at once, no hidden window");
         else CHECK(!selected && s.gossip.open, "alive: the menu opens as before");
         if (ghost) {

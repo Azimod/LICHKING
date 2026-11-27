@@ -208,10 +208,13 @@ std::vector<uint32_t> GameSession::barSpells() const {
         out.push_back(id);
     };
     for (const ActionButton& b : actionBar)
-        if (b.type == 0) add(b.action);
-    if (out.empty())   // no server bar: offer what we know by name (real names only: the rest are mostly passives)
+        if (b.type == 0 && (spells.empty() || knowsSpell(b.action))) add(b.action);
+    if (out.empty()) {
         for (uint32_t s : spells)
             if (spellNames.known(s)) add(s);
+        if (out.empty())
+            for (uint32_t s : spells) add(s);
+    }
     return out;
 }
 
@@ -367,17 +370,14 @@ bool GameSession::castSpell(uint32_t spell, uint32_t nowMs) {
         }
     }
     Writer w;
+    w.u8(castCount_++);
     w.u32(spell);
-    if (corpse) {
-        w.u16(0);   // Cannibalize: the server picks an edible corpse near us (vMaNGOS Spell::EffectDummy 20577)
-    } else if (onSelf && self_) {
-        w.u16(TARGET_FLAG_UNIT);
-        w.packedGuid(self_);
-    } else if (target_ && !spellNames.selfCast(spell)) {
-        w.u16(TARGET_FLAG_UNIT);
+    w.u8(0);     // cast flags
+    if (!corpse && !onSelf && target_ && target_ != self_ && !spellNames.selfCast(spell)) {
+        w.u32(TARGET_FLAG_UNIT);
         w.packedGuid(target_);
     } else {
-        w.u16(0);   // self / no explicit target
+        w.u32(0); // self / no explicit target
     }
     send(CMSG_CAST_SPELL, w.b, nowMs);
     predictCast(spell, corpse ? 0 : onSelf ? self_ : target_ && !spellNames.selfCast(spell) ? target_ : 0, nowMs);
@@ -436,8 +436,10 @@ bool GameSession::castSpellOnItem(uint32_t spell, uint64_t itemGuid, uint32_t no
         return false;
     }
     Writer w;
+    w.u8(castCount_++);
     w.u32(spell);
-    w.u16(0x0010);   // TARGET_FLAG_ITEM: the packed guid of the item
+    w.u8(0);
+    w.u32(0x0010);   // TARGET_FLAG_ITEM: the packed guid of the item
     w.packedGuid(itemGuid);
     send(CMSG_CAST_SPELL, w.b, nowMs);
     predictCast(spell, itemGuid, nowMs);
@@ -457,8 +459,11 @@ bool GameSession::castSpellAt(uint32_t spell, const float pos[3], uint32_t nowMs
         return false;
     }
     Writer w;
+    w.u8(castCount_++);
     w.u32(spell);
-    w.u16(0x40);   // TARGET_FLAG_DEST_LOCATION: three floats
+    w.u8(0);
+    w.u32(0x40);   // TARGET_FLAG_DEST_LOCATION: three floats
+    w.packedGuid(0); // no transport
     w.f32(pos[0]); w.f32(pos[1]); w.f32(pos[2]);
     send(CMSG_CAST_SPELL, w.b, nowMs);
     predictCast(spell, 0, nowMs);
@@ -609,13 +614,14 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_SPELL_START: {
             r.packedGuid();   // casting item
             uint64_t caster = r.packedGuid();
+            r.u8();           // cast count
             uint32_t spell = r.u32();
-            r.u16();   // cast flags
+            r.u32();          // cast flags
             uint32_t ms = r.u32();
             if (r.bad) return true;
             uint64_t tgt = 0;
-            {   // SpellCastTargets: u16 mask, then a packed guid for a unit / object / corpse target
-                uint16_t mask = r.u16();
+            {   // SpellCastTargets: u32 mask, then a packed guid for a unit / object / corpse target
+                uint32_t mask = r.u32();
                 if (!r.bad && (mask & (0x2 | 0x800 | 0x8000 | 0x200))) tgt = r.packedGuid();
                 if (r.bad) { tgt = 0; r.bad = false; }
             }
@@ -647,21 +653,29 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_SPELL_GO: {
             const uint64_t castItem = r.packedGuid();   // the item it was cast from (else the caster again)
             uint64_t caster = r.packedGuid();
+            r.u8();           // cast count
             uint32_t spell = r.u32();
             if (r.bad) return true;
-            {   // 1.12: u16 cast flags, u8 hits, u64 hit[], u8 misses, (u64, u8 reason)[], targets
+            {   // 3.3.5a: u32 cast flags, u32 timestamp, packed hit/miss GUIDs, then SpellCastTargets
                 WorldSound w;
                 w.kind = WorldSound::SpellGo;
                 w.src = caster;
                 w.spell = spell;
-                r.u16();
+                r.u32();       // cast flags
+                r.u32();       // server timestamp
                 uint8_t n = r.u8();
                 for (uint8_t i = 0; i < n && !r.bad; ++i) {
-                    uint64_t t = r.u64();
+                    uint64_t t = r.packedGuid();
                     if (!r.bad && w.nTargets < 4) w.targets[w.nTargets++] = t;
                 }
+                const uint8_t misses = r.u8();
+                for (uint8_t i = 0; i < misses && !r.bad; ++i) {
+                    r.packedGuid();
+                    r.u8();
+                }
+                r.u32(); // target flags
+                if (r.bad) return true;
                 worldSound(w);
-                r.bad = false;
                 if (WorldObject* o = objects.find(caster)) {   // the release animation
                     o->castGoMs = nowMs ? nowMs : 1;
                     o->castGoSpell = spell;
@@ -717,7 +731,7 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 if (lt && lt->isUnitLike() && enemyLike(*lt) && self_) {
                     lastCastRetry_ = spell;
                     Writer w;
-                    w.u32(spell); w.u16(TARGET_FLAG_UNIT); w.packedGuid(self_);
+                    w.u8(castCount_++); w.u32(spell); w.u8(0); w.u32(0);
                     send(CMSG_CAST_SPELL, w.b, nowMs);
                     return true;
                 }
@@ -731,8 +745,7 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 lastCastTarget_ != self_ && lastCastRetry_ != spell) {
                 lastCastRetry_ = spell;
                 Writer w;
-                w.u32(spell);
-                w.u16(0);
+                w.u8(castCount_++); w.u32(spell); w.u8(0); w.u32(0);
                 send(CMSG_CAST_SPELL, w.b, nowMs);
                 return true;
             }

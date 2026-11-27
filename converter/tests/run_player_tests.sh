@@ -1,9 +1,9 @@
 #!/bin/bash
 # Stage 5.3-5.5 converter tests without game data: creatures (CDSP/CMDL) and players (CHRS/CIMG).
 #   run_player_tests.sh <build dir with w3dconv/w3dpreview/creature_test>
-#   1. gen_wmo_data.py (map) + gen_creature_data.py (wolf, human model, DBCs, CharSections layers with
-#      alpha, faces, facial hair, underwear, hair; a row whose art is missing)
-#   2. w3dconv --creatures --players; check_creatures.py (displays, NPC geosets, wolf sequences)
+#   1. gen_wmo_data.py (map) + gen_creature_data.py (wolf geoset variants, human model, DBCs,
+#      CharSections layers with alpha, faces, facial hair, underwear, hair; a row whose art is missing)
+#   2. w3dconv --creatures --players; check_creatures.py (displays, filtered NPC geosets, wolf sequences)
 #   3. char_test: three looks resolved and composited with the 3DS code (common/w3d_character.h),
 #      hair texture, geosets and all 16384 texels of each body texture against Python
 #   4. creature_test (pose against WoWee), w3dpreview --player

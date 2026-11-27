@@ -679,16 +679,17 @@ void OfflineSession::sendItemQuery(uint32_t entry) {
 void OfflineSession::sendSpellStart(const Entity& caster, uint32_t spell, uint64_t target, uint32_t castMs, uint8_t school) {
     (void)school;
     Writer w;
-    w.packedGuid(0);
     w.packedGuid(caster.guid);
+    w.packedGuid(caster.guid);
+    w.u8(0);             // cast count
     w.u32(spell);
-    w.u16(0);            // cast flags
+    w.u32(0);            // cast flags
     w.u32(castMs);
     if (target && target != caster.guid) {
-        w.u16(0x0002);   // TARGET_FLAG_UNIT
+        w.u32(0x0002);   // TARGET_FLAG_UNIT
         w.packedGuid(target);
     } else {
-        w.u16(0);
+        w.u32(0);
     }
     send(SMSG_SPELL_START, w.b);
 }
@@ -696,20 +697,22 @@ void OfflineSession::sendSpellStart(const Entity& caster, uint32_t spell, uint64
 void OfflineSession::sendSpellGo(const Entity& caster, uint32_t spell, uint64_t target, uint8_t school) {
     (void)school;
     Writer w;
-    w.packedGuid(0);
     w.packedGuid(caster.guid);
+    w.packedGuid(caster.guid);
+    w.u8(0);             // cast count
     w.u32(spell);
-    w.u16(0);            // cast flags
+    w.u32(0);            // cast flags
+    w.u32(0);            // server timestamp
     if (target && target != caster.guid) {
         w.u8(1);
-        w.u64(target);
+        w.packedGuid(target);
         w.u8(0);         // misses
-        w.u16(0x0002);
+        w.u32(0x0002);
         w.packedGuid(target);
     } else {
         w.u8(0);
         w.u8(0);
-        w.u16(0);
+        w.u32(0);
     }
     send(SMSG_SPELL_GO, w.b);
 }
@@ -919,8 +922,10 @@ void OfflineSession::handleCast(const Bytes& data, uint32_t nowMs) {
     Entity* p = world_.player();
     if (!p) return;
     Reader r(data);
+    r.u8(); // cast count
     const uint32_t spell = r.u32();
-    const uint16_t mask = r.u16();
+    r.u8(); // cast flags
+    const uint32_t mask = r.u32();
     uint64_t target = 0;
     if (!r.bad && (mask & 0x0002)) target = r.packedGuid();
     if (r.bad) return;

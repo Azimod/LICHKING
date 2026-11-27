@@ -59,6 +59,7 @@ enum : uint16_t {
     GAMEOBJECT_DYN_FLAGS = 14, GAMEOBJECT_STATE = 17,
     GAMEOBJECT_TYPE_ID = 18, // local cache slot; not sent in WotLK update fields
 };
+constexpr uint32_t UNIT_DYNFLAG_DEAD = 0x20;
 }
 
 
@@ -133,7 +134,10 @@ struct WorldObject {
     uint32_t maxHealth() const { return field(UF::UNIT_MAXHEALTH); }
     uint32_t displayId() const { return type == ObjType::GameObject ? field(UF::GAMEOBJECT_DISPLAYID) : field(UF::UNIT_DISPLAYID); }
     bool isUnitLike() const { return type == ObjType::Unit || type == ObjType::Player; }
-    bool dead() const { return isUnitLike() && fields.size() > UF::UNIT_HEALTH && health() == 0; }
+    bool dead() const {
+        return isUnitLike() && ((fields.size() > UF::UNIT_HEALTH && health() == 0) ||
+                                (field(UF::UNIT_DYNAMIC_FLAGS) & UF::UNIT_DYNFLAG_DEAD) != 0);
+    }
     // Interpolated position at local time nowMs (splines, or players extrapolated from their key state).
     void positionAt(uint32_t nowMs, float out[3], float* orient = nullptr) const;
     // 7.13: the spline has not reached its end yet (pathActive stays set after it has: a self path is cleared by

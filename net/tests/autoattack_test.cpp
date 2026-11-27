@@ -19,7 +19,7 @@ int main() {
     std::vector<std::pair<uint16_t, Bytes>> out;
     s.tap = [&](uint32_t, int dir, uint16_t op, const Bytes& d) { if (dir == 1) out.push_back({op, d}); };
     auto sent = [&](uint16_t op) { size_t n = 0; for (auto& p : out) n += p.first == op; return n; };
-    auto lastGuid = [&](uint16_t op) -> uint64_t {   // the u64 of the last such packet
+    auto lastGuid = [&](uint16_t op) -> uint64_t {   // the u64 guid of the last such packet
         for (auto it = out.rbegin(); it != out.rend(); ++it)
             if (it->first == op && it->second.size() >= 8) { uint64_t g = 0; for (int k = 7; k >= 0; --k) g = g << 8 | it->second[k]; return g; }
         return 0;
@@ -112,7 +112,8 @@ int main() {
     s.setTarget(bear, 20000);
     CHECK(s.castSpell(100, 20100) && sent(CAST) == 1, "Charge is sent");
     CHECK(!s.attackWanted() && !s.inCombat() && sent(SWING) == 0, "no attack and no combat mode from 20 yd");
-    { Writer w; w.packedGuid(me); w.packedGuid(me); w.u32(100); w.u16(0); w.u8(0); s.handle(0x132, w.b, 20200); }   // SPELL_GO
+    { Writer w; w.packedGuid(me); w.packedGuid(me); w.u8(0); w.u32(100); w.u32(0); w.u32(20200);
+      w.u8(1); w.packedGuid(bear); w.u8(0); w.u32(0x2); w.packedGuid(bear); s.handle(0x132, w.b, 20200); }   // SPELL_GO
     s.mover.reset(17, 0, 0, 0, 20250);   // the charge landed next to it
     s.update(20300);
     CHECK(s.attackWanted() && sent(SWING) == 1 && lastGuid(SWING) == bear, "the swing starts when we are in reach");

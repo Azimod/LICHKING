@@ -37,7 +37,8 @@ int main() {
     s.spellNames.addCooldown(1784, {10000, 0, 0, true});        // Stealth: on event
     auto go = [&](uint64_t item, uint32_t spell, uint32_t ms) {   // SMSG_SPELL_GO of ours
         Writer w;
-        w.packedGuid(item ? item : me); w.packedGuid(me); w.u32(spell); w.u16(0); w.u8(0); w.u8(0); w.u16(0);
+        w.packedGuid(item ? item : me); w.packedGuid(me); w.u8(0); w.u32(spell); w.u32(0); w.u32(ms);
+        w.u8(0); w.u8(0); w.u32(0);
         s.handle(0x132, w.b, ms);
     };
     go(0, 100, 1000);

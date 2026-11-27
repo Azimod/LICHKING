@@ -294,11 +294,9 @@ static uint32_t lifeStep(GameSession& g, float pos[3], float& face, float dt, ui
             return 0;
         }
         case 18:
-            if (!g.gossip.open) return 0;
-            say("SPIRIT HEALER: %zu option(s), first \"%s\"\n", g.gossip.options.size(),
-                g.gossip.options.empty() ? "" : g.gossip.options[0].text.c_str());
-            g.selectGossip(0, ms);
-            next("chose to return to life");
+            if (!g.spiritHealerConfirm) return 0;
+            say("SPIRIT HEALER: confirmation received\n");
+            next("healer confirmation received");
             return 0;
         case 19:
             if (!g.spiritHealerConfirm) return 0;

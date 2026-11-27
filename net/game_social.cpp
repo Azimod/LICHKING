@@ -590,8 +590,10 @@ bool GameSession::challengeDuel(uint32_t nowMs) {
     if (!t || t->type != ObjType::Player || t->self) { error("You have no target", Vocal::NoTarget, nowMs); return false; }
     if (duel.active()) { error("You are already in a duel", Vocal::None, nowMs); return false; }
     Writer w;   // the Duel spell at the player (the server answers with SMSG_DUEL_REQUESTED, or a cast failure)
+    w.u8(castCount_++);
     w.u32(kSpellDuel);
-    w.u16(0x2);   // TARGET_FLAG_UNIT
+    w.u8(0);
+    w.u32(0x2);   // TARGET_FLAG_UNIT
     w.packedGuid(target_);
     send(CMSG_CAST_SPELL_, w.b, nowMs);
     duel.opponent = target_;

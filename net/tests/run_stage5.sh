@@ -82,7 +82,7 @@ missing = [w for w in want_client if w not in log]
 chat_in = [c[:3] + [c[3]] for c in r["chat_in"]]
 ok = (not r["errors"] and not missing and r["wolf_dead"] and r["swings"] >= 4 and "range" in r["attack_errors"]
       and "facing" in r["attack_errors"] and r["loot"] == ["open", "money", "item0", "release"] and r["lang"] == 7
-      and [c[0] for c in chat_in] == [0, 6, 14, 6] and r["selection"] and "Diseased Timber Wolf dies" in rep
+      and [c[0] for c in chat_in] == [1, 7, 17, 7] and r["selection"] and "Diseased Timber Wolf dies" in rep
       and r["casts"] == [[78, 2], [9999, 2], [9998, 2], [2457, 2]])
 print("server-side errors:", r["errors"] or "none")
 print("swings", r["swings"], "| attack errors", r["attack_errors"], "| loot", r["loot"], "| chat from client", chat_in)
@@ -112,7 +112,7 @@ r = json.load(open(sys.argv[1])); log = open(sys.argv[2]).read(); rep = open(sys
 want = ["INVENTORY: 12s 34c money, 18 free bag slots", "Main Hand 15   Worn Shortsword        x1 (Common, One-Hand) 20/20",
         "bag 19 slot 0  Linen Cloth            x2 (Common)", "Backpack 23    Tough Hunk of Bread    x4 (Common, use)",
         "LOOT WINDOW: 50c | [0] Linen Cloth x1 | [2] Tough Wolf Meat x1 | [3] Item 99999 x1 (unknown item)",
-        "INVENTORY AFTER: 12s 84c money, 16 free bag slots", "Chest 4        Brawler's Harness      x1 (Common, Chest) 25/25",
+        "INVENTORY AFTER: 12s 84c money, 15 free bag slots", "Chest 4        Brawler's Harness      x1 (Common, Chest) 25/25",
         "Backpack 23    Tough Hunk of Bread    x3 (Common, use)", "Backpack 25    Recruit's Shirt        x1 (Common, Shirt)",
         "Backpack 28    Item 99999             x1 (unknown item)",
         'GOSSIP: "Greetings, Testone. Stay alert. The kobolds are near." | option 0: Tell me about Northshire. | option 1: Train me. | quest 783: A Threat Within (level 1)',
@@ -120,7 +120,7 @@ want = ["INVENTORY: 12s 34c money, 18 free bag slots", "Main Hand 15   Worn Shor
         "chat [client] This item cannot be equipped", "LIFE: dead (A says: You are dead (release your spirit first))",
         "LIFE: ghost at the graveyard, corpse 50.0 yd away, reclaim in", "water walking 1",
         "interact as ghost: Your corpse is 50 yards away", "LIFE step 14 done: reclaim the corpse",
-        'SPIRIT HEALER: 1 option(s), first "Return me to life."', "chat [client] Your equipment has lost durability.",
+        "SPIRIT HEALER: confirmation received", "chat [client] Your equipment has lost durability.",
         "LIFE: Otherguy offers a resurrection",
         "LIFE: deaths 3, resurrections 3, gossip menus 2, item queries 9/9, flag ACKs 4, last inventory error 20 (This item cannot be equipped)"]
 missing = [w for w in want if w not in log]

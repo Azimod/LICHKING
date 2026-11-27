@@ -50,10 +50,13 @@ int main() {
     };
     auto lastTarget = [&]() -> uint64_t {   // 0 = no target flags at all
         const Bytes* b = lastCast();
-        if (!b || b->size() < 7) return 0;
-        if (!((*b)[4] | (*b)[5])) return 0;
-        uint8_t mask = (*b)[6]; uint64_t g = 0; size_t p = 7;
-        for (int k = 0; k < 8; ++k) if (mask & (1 << k)) g |= (uint64_t)(*b)[p++] << (8 * k);
+        if (!b || b->size() < 10) return 0;
+        uint32_t mask = (uint32_t)(*b)[6] | ((uint32_t)(*b)[7] << 8) |
+                        ((uint32_t)(*b)[8] << 16) | ((uint32_t)(*b)[9] << 24);
+        if (!mask) return 0;
+        uint64_t g = 0; size_t p = 10;
+        uint8_t guidMask = (*b)[p++];
+        for (int k = 0; k < 8; ++k) if (guidMask & (1 << k)) g |= (uint64_t)(*b)[p++] << (8 * k);
         return g;
     };
     auto fail = [&](uint32_t spell, uint32_t ms) {

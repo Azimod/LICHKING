@@ -696,6 +696,12 @@ bool convertCreatures(const Options& o, const DataDir& data, PackWriter& pack, C
             d.modelScaleMilli = (uint16_t)std::clamp((int)std::lround(ms->second * 1000.0f), 1, 65535);
             ++st.displaysModelScaled;
         }
+        // Creature displays default to geoset 0 and the 00 variant of each higher group.
+        for (uint16_t geoset : mi.info.geosets) {
+            if (geoset % 100 != 0) continue;
+            if (d.geosetCount >= W3D_DISPLAY_GEOSETS) break;
+            d.geosets[d.geosetCount++] = geoset;
+        }
         std::string dir = dirOf(wowee::pipeline::modelPathToM2(mp->second));
         auto tex = [&](const std::string& path, int kind) -> uint32_t {
             if (path.empty()) return 0;

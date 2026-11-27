@@ -242,18 +242,19 @@ class World5:
             self.events = [(0.5, self.npc_say), (0.7, self.system_msg), (0.8, self.channel_joined), (0.3, self.send_spells)]
             RESULTS5["expected"]["fight"] = True
 
-    # ---- chat (vMaNGOS ChatHandler::BuildChatPacket)
+    # ---- chat (TrinityCore 3.3.5a SMSG_MESSAGECHAT)
     def chat(self, ctype, lang, guid, text, name=None, channel=None):
-        out = bytes([ctype]) + struct.pack("<I", lang)
-        if ctype in (0x0D, 0x1A): out += struct.pack("<I", len(name) + 1) + name.encode() + b"\0" + struct.pack("<Q", 0)
-        elif ctype in (0x00, 0x01, 0x05): out += struct.pack("<QQ", guid, guid)
-        elif ctype in (0x0B, 0x0C): out += struct.pack("<QI", guid, len(name) + 1) + name.encode() + b"\0" + struct.pack("<Q", 0)
-        elif ctype == 0x0E: out += channel.encode() + b"\0" + struct.pack("<IQ", 0, guid)
-        else: out += struct.pack("<Q", guid)
+        out = bytes([ctype]) + struct.pack("<IQI", lang, guid, 0)
+        if ctype in (0x0C, 0x0D, 0x0E, 0x0F, 0x10):
+            out += struct.pack("<I", len(name) + 1) + name.encode() + b"\0" + struct.pack("<Q", 0)
+        elif ctype == 0x11:
+            out += channel.encode() + b"\0" + struct.pack("<Q", guid)
+        else:
+            out += struct.pack("<Q", 0)
         out += struct.pack("<I", len(text) + 1) + text.encode() + b"\0" + b"\0"
         self.send(0x096, out)
-    def npc_say(self): self.chat(0x0B, 0, CREATURE_GUID(197, 5), "Stay alert, recruit.", name="Marshal McBride")
-    def system_msg(self): self.chat(0x0A, 0, 0, "Welcome to the fake realm.")
+    def npc_say(self): self.chat(0x0C, 0, CREATURE_GUID(197, 5), "Stay alert, recruit.", name="Marshal McBride")
+    def system_msg(self): self.chat(0x00, 0, 0, "Welcome to the fake realm.")
     def channel_joined(self): self.send(0x099, b"\x02" + b"General\0" + struct.pack("<II", 0, 0))
 
     # ---- spells (WotLK SMSG_INITIAL_SPELLS / SMSG_ACTION_BUTTONS, SMSG_SPELL_START/GO)
@@ -268,26 +269,22 @@ class World5:
         self.send(0x129, struct.pack("<120I", *bar))
         self.pending = []                                # (time, callable) for casts in progress
     def spell_packet(self, op, spell, ms=0, flags=0):
-        # SMSG_SPELL_START / SMSG_SPELL_GO: packed item guid (none), packed caster, spell, flags, [castTime | hit list], targets
-        out = packguid(0) + packguid(self.me) + struct.pack("<IH", spell, flags)
-        if op == 0x131: out += struct.pack("<IH", ms, 0)                       # cast time, targets: self
-        else: out += struct.pack("<BQBH", 1, self.wolf, 0, 2) + packguid(self.wolf)   # 1 hit, 0 misses, unit target
+        # 3.3.5a: packed item/caster, cast count, spell, 32-bit cast flags, time, hit/miss lists, targets.
+        out = packguid(self.me) + packguid(self.me) + struct.pack("<BII", 0, spell, flags)
+        if op == 0x131: out += struct.pack("<II", ms, 0)                       # cast time, targets: self
+        else: out += struct.pack("<IB", 0, 1) + packguid(self.wolf) + struct.pack("<BI", 0, 2) + packguid(self.wolf)
         self.send(op, out)
     def cast_packet(self, body):
-        spell, mask = struct.unpack_from("<IH", body, 0)
-        rest = body[6:]
+        cast_count, spell, cast_flags, mask = struct.unpack_from("<BIBI", body, 0)
+        rest = body[10:]
         target = None
         if mask == 2:
-            m = rest[0]; n = bin(m).count("1")
-            if len(rest) != 1 + n: self.err(f"CAST_SPELL packed guid size {len(rest)}")
-            g = 0
-            idx = 1
-            for i in range(8):
-                if m & (1 << i): g |= rest[idx] << (8 * i); idx += 1
-            target = g
+            target, end = unpackguid(rest)
+            if end != len(rest): self.err(f"CAST_SPELL packed guid size {len(rest)}")
         elif mask == 0:
             if rest: self.err("CAST_SPELL self cast with trailing bytes")
         else: self.err(f"CAST_SPELL unexpected target mask {mask:#x}")
+        if cast_flags: self.err(f"CAST_SPELL cast flags {cast_flags:#x}")
         if RESULTS5["selection"] and mask != 2: self.err("CAST_SPELL without the selected target")
         if mask == 2 and target != RESULTS5["selection"]: self.err(f"CAST_SPELL target {target:x} != selection")
         RESULTS5["casts"].append([spell, mask])
@@ -529,16 +526,16 @@ class World5:
             ctype, lang = struct.unpack_from("<II", body, 0)
             parts = body[8:].split(b"\0")
             to = None
-            if ctype in (6, 14): to, text = parts[0].decode(), parts[1].decode()
+            if ctype in (7, 17): to, text = parts[0].decode(), parts[1].decode()
             else: text = parts[0].decode()
             if len(body) != 8 + sum(len(p) + 1 for p in parts[:2 if to is not None else 1]): self.err("MESSAGECHAT size")
             RESULTS5["chat_in"].append([ctype, lang, to, text]); RESULTS5["lang"] = lang
             if lang != 7: self.err(f"chat language {lang}, a human speaks Common (7)")
-            if ctype == 6:
+            if ctype == 7:
                 if to != "Otherguy": self.send(0x2A9, to.encode() + b"\0"); return True   # CHAT_PLAYER_NOT_FOUND
-                self.chat(0x07, lang, self.other, text)            # WHISPER_INFORM
-                self.chat(0x06, lang, self.other, "hi " + text)    # the answer
-            elif ctype == 14: self.chat(0x0E, lang, self.me, text, channel=to)
+                self.chat(0x09, lang, self.other, text)            # WHISPER_INFORM
+                self.chat(0x07, lang, self.other, "hi " + text)    # the answer
+            elif ctype == 17: self.chat(0x11, lang, self.me, text, channel=to)
             else: self.chat(ctype, lang, self.me, text)
             return True
         if op == 0x097:                                  # CMSG_JOIN_CHANNEL: name, password

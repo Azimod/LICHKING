@@ -50,24 +50,27 @@ int main() {
     create(boar, 3, false, 50, {{UF::UNIT_HEALTH, 60}, {UF::UNIT_MAXHEALTH, 60}});
     create(friendNpc, 3, false, 6, {{UF::UNIT_HEALTH, 60}, {UF::UNIT_NPC_FLAGS, 1}});
     const uint16_t CAST = 0x12E, FAILED = 0x130;
-    auto lastCastTarget = [&]() -> uint64_t {   // u32 spell, u16 flags, packed guid
+    auto lastCastTarget = [&]() -> uint64_t {   // u8 count, u32 spell, u8 cast flags, u32 target flags, packed guid
         for (auto it = out.rbegin(); it != out.rend(); ++it)
             if (it->first == CAST) {
-                if (it->second.size() < 7) return 0;
-                if (!(it->second[4] | it->second[5])) return 0;
-                uint8_t mask = it->second[6]; uint64_t g = 0; size_t p = 7;
-                for (int k = 0; k < 8; ++k) if (mask & (1 << k)) g |= (uint64_t)it->second[p++] << (8 * k);
+                if (it->second.size() < 10) return 0;
+                uint32_t mask = (uint32_t)it->second[6] | ((uint32_t)it->second[7] << 8) |
+                                ((uint32_t)it->second[8] << 16) | ((uint32_t)it->second[9] << 24);
+                if (!mask) return 0;
+                uint64_t g = 0; size_t p = 10;
+                uint8_t guidMask = it->second[p++];
+                for (int k = 0; k < 8; ++k) if (guidMask & (1 << k)) g |= (uint64_t)it->second[p++] << (8 * k);
                 return g;
             }
         return 0;
     };
     s.spellNames.addFriendly(635);   // Holy Light
     s.setTarget(wolf, 100);
-    CHECK(s.castSpell(635, 1000) && lastCastTarget() == me, "enemy selected -> cast at self (got %llx)", (unsigned long long)lastCastTarget());
+    CHECK(s.castSpell(635, 1000) && lastCastTarget() == 0, "enemy selected -> implicit self target");
     s.setTarget(friendNpc, 100);
     CHECK(s.castSpell(635, 5000) && lastCastTarget() == friendNpc, "friend selected -> cast at the friend");
     s.setTarget(0, 100);
-    CHECK(s.castSpell(635, 9000) && lastCastTarget() == me, "no target -> self");
+    CHECK(s.castSpell(635, 9000) && lastCastTarget() == 0, "no target -> implicit self target");
     // no @friend data for 1000: the refusal is retried once
     s.setTarget(wolf, 100);
     {

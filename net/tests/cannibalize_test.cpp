@@ -48,8 +48,9 @@ int main() {
 
     auto lastMask = [&]() -> int {
         for (auto it = out.rbegin(); it != out.rend(); ++it)
-            if (it->first == 0x12E && it->second.size() >= 6)
-                return (int)(it->second[4] | (it->second[5] << 8));
+            if (it->first == 0x12E && it->second.size() >= 10)
+                return (int)((uint32_t)it->second[6] | ((uint32_t)it->second[7] << 8) |
+                             ((uint32_t)it->second[8] << 16) | ((uint32_t)it->second[9] << 24));
         return -1;
     };
     s.setTarget(dead, 1000);

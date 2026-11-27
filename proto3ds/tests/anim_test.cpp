@@ -194,6 +194,12 @@ static void stateMachine() {
     c.moveFlags = 0;
     CHECK(k.id(c) == W3D_ANIM_JUMP_END, "landing");
     CHECK(k.id(c, 1100) == W3D_ANIM_STAND, "landed");
+    c.moveFlags = 0x2000; c.speed = 2;
+    CHECK(k.id(c) == W3D_ANIM_JUMP_START, "moving jump start");
+    CHECK(k.id(c, 1100) == W3D_ANIM_JUMP, "moving jump");
+    c.moveFlags = 0;
+    CHECK(k.id(c) == W3D_ANIM_JUMP_END, "landing while moving");
+    CHECK(k.id(c, 1100) == W3D_ANIM_WALK, "movement resumes after landing");
     // stun, riding, death
     c.stunned = true;
     CHECK(k.id(c) == W3D_ANIM_STUN, "stunned");
@@ -307,14 +313,15 @@ static void sessionSide(const char* log) {
     {
         Writer w;
         packed(w, wg); packed(w, wg);
-        w.u32(133); w.u16(0); w.u32(2000);
-        w.u16(0x2); packed(w, mg);
+        w.u8(0); w.u32(133); w.u32(0); w.u32(2000);
+        w.u32(0x2); packed(w, mg);
         s.handle(0x131, w.b, now);
         fillUnitState(s, *s.objects.find(wg), now + 500, c);
         CHECK(c.casting == 1, "casting at us: directed (%u)", c.casting);
         Writer g;
         packed(g, wg); packed(g, wg);
-        g.u32(133); g.u16(0); g.u8(1); g.u64(mg); g.u8(0); g.u16(0x2); packed(g, mg);
+        g.u8(0); g.u32(133); g.u32(0); g.u32(now + 2000);
+        g.u8(1); packed(g, mg); g.u8(0); g.u32(0x2); packed(g, mg);
         s.handle(0x132, g.b, now + 2000);
         fillUnitState(s, *s.objects.find(wg), now + 2000, c);
         CHECK(c.castGoMs == now + 2000 && c.castGoDirected && c.casting == 0, "the release, at us");
@@ -323,7 +330,7 @@ static void sessionSide(const char* log) {
     {
         Writer w;
         packed(w, wg); packed(w, wg);
-        w.u32(2061); w.u16(0); w.u32(1500); w.u16(0);
+        w.u8(0); w.u32(2061); w.u32(0); w.u32(1500); w.u32(0);
         s.handle(0x131, w.b, now + 3000);
         fillUnitState(s, *s.objects.find(wg), now + 3100, c);
         CHECK(c.casting == 2, "self cast: omni (%u)", c.casting);
@@ -352,14 +359,15 @@ static void sessionSide(const char* log) {
         CHECK(s.objects.find(go) && s.objects.find(go)->type == ObjType::GameObject, "it is a game object");
         Writer w;
         packed(w, mg); packed(w, mg);
-        w.u32(6247); w.u16(0); w.u32(2000);
-        w.u16(0x800); packed(w, go);
+        w.u8(0); w.u32(6247); w.u32(0); w.u32(2000);
+        w.u32(0x800); packed(w, go);
         s.handle(0x131, w.b, now + 5000);
         fillUnitState(s, *s.objects.find(mg), now + 5500, c);
         CHECK(c.casting == 5, "opening a chest: casting = at an object (%u)", c.casting);
         Writer g;
         packed(g, mg); packed(g, mg);
-        g.u32(6247); g.u16(0); g.u8(0); g.u8(0); g.u16(0x800); packed(g, go);
+        g.u8(0); g.u32(6247); g.u32(0); g.u32(now + 7000);
+        g.u8(0); g.u8(0); g.u32(0x800); packed(g, go);
         s.handle(0x132, g.b, now + 7000);
         fillUnitState(s, *s.objects.find(mg), now + 7000, c);
         CHECK(c.castGoMs == now + 7000 && c.castGoObject && !c.castGoDirected && c.casting == 0, "the release is at an object (%d %d %u)",

@@ -1,13 +1,13 @@
 // game_life.cpp — death, resurrection, NPC gossip and interaction of GameSession (stage 5.10), plus the
 // server-toggled movement states a ghost gets (water walking) and their acknowledgements.
 //
-// Flow on vMaNGOS (1.12.1): health 0 -> Dead. CMSG_REPOP_REQUEST (no body) -> Player::BuildPlayerRepop: ghost
+// Flow on TrinityCore 3.3.5a: health 0 -> Dead. CMSG_REPOP_REQUEST (no body) -> Player::BuildPlayerRepop: ghost
 // flag, corpse object, SMSG_CORPSE_RECLAIM_DELAY, ghost aura (run speed, SMSG_MOVE_WATER_WALK), teleport to the
 // graveyard. Back at the body: CMSG_RECLAIM_CORPSE (u64) within 39 yd once the delay is over. Or the spirit
 // healer: CMSG_GOSSIP_HELLO -> SMSG_GOSSIP_MESSAGE -> CMSG_GOSSIP_SELECT_OPTION -> spell 17251 ->
 // SMSG_SPIRIT_HEALER_CONFIRM (u64) -> CMSG_SPIRIT_HEALER_ACTIVATE (u64). A player's resurrection spell:
 // SMSG_RESURRECT_REQUEST -> CMSG_RESURRECT_RESPONSE (u64, u8 accept).
-// Layouts: vMaNGOS MiscHandler / NPCHandler / QueryHandler (MSG_CORPSE_QUERY), GossipDef.cpp
+// Layouts: TrinityCore 3.3.5a MiscHandler / NPCHandler / QueryHandler (MSG_CORPSE_QUERY), GossipDef.cpp
 // (PlayerMenu::SendGossipMenu), WorldPackets::Spell::ResurrectRequest, WorldPackets::Query::NpcTextUpdate,
 // MovementPacketSender::SendMovementFlagChangeToController + WorldPackets::Movement::MoveFlagChangeAck.
 #include <algorithm>
@@ -209,6 +209,7 @@ void GameSession::selectGossip(size_t i, uint32_t nowMs) {
     if (!gossip.open || i >= gossip.options.size()) return;
     Writer w;
     w.u64(gossip.npc);
+    w.u32(gossip.menuId);
     w.u32(gossip.options[i].index);
     // Coded options (a password box) would add the code string; none of the ones a 3DS player meets need it.
     send(CMSG_GOSSIP_SELECT_OPTION, w.b, nowMs);
@@ -361,8 +362,10 @@ std::string GameSession::interact(uint64_t guid, const float pos[3], uint32_t no
         ObjectAction act = objectAction(*t);
         if (act.spell) {   // herbs, ore, locked chests: the OPEN_LOCK spell at the object (TARGET_FLAG_GAMEOBJECT)
             Writer w;
+            w.u8(castCount_++);
             w.u32(act.spell);
-            w.u16(0x800);
+            w.u8(0);
+            w.u32(0x800);
             w.packedGuid(guid);
             send(0x12E, w.b, nowMs);
             return "";
@@ -456,6 +459,7 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_GOSSIP_MESSAGE: {
             GossipMenu m;
             m.npc = r.u64();
+            m.menuId = r.u32();
             m.textId = r.u32();
             uint32_t n = r.u32();
             if (r.bad || n > 32) return true;
@@ -464,7 +468,9 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 o.index = r.u32();
                 o.icon = r.u8();
                 o.coded = r.u8() != 0;
+                o.boxMoney = r.u32();
                 o.text = r.cstr();
+                o.boxMessage = r.cstr();
                 m.options.push_back(std::move(o));
             }
             uint32_t q = r.u32();
@@ -473,14 +479,16 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 GossipQuest g;
                 g.id = r.u32();
                 g.icon = r.u32();
-                g.level = r.u32();
+                g.level = static_cast<int32_t>(r.u32());
+                g.flags = r.u32();
+                g.repeatable = r.u8() != 0;
                 g.title = r.cstr();
                 if (g.id && !g.title.empty()) questTitles_[g.id] = g.title;
                 m.quests.push_back(std::move(g));
             }
             if (r.bad) return true;
             m.open = true;
-            if (gossip.open && gossip.npc == m.npc && gossip.textId == m.textId) m.text = gossip.text;
+            if (gossip.open && gossip.npc == m.npc && gossip.menuId == m.menuId && gossip.textId == m.textId) m.text = gossip.text;
             gossip = std::move(m);
             ++gossipMenus;
             // 7.08: a ghost talking to the spirit healer: its gossip ("Return me to life") was opened under the death page (the Combat

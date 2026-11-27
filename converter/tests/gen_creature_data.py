@@ -55,7 +55,9 @@ body_t = (-1, [(0, [(0, (0, 0, 0)), (500, (0, 0, 0.1)), (1000, (0, 0, 0))]),   #
 tail_r = (0, [(None, [(0, qz(0)), (500, qz(0.8)), (1000, qz(0))])])        # global sequence 0 (1000 ms)
 wolf_bones = [(-1, (0, 0, 1), {"t": body_t}), (0, (0.3, 0, 0.6), {"r": leg_rot}), (0, (-0.6, 0, 1.2), {"r": tail_r})]
 nt = len(tris)
-wolf = m2("Testwolf", verts, tris, [(0, 0, nt - 36), (1, nt - 36, 36)], [(0, 0, 0), (1, 1, 1)],
+wolf = m2("Testwolf", verts, tris, [(0, 0, nt - 36), (0, nt - 36, 36), (1, 0, nt - 36),
+                                    (100, 0, nt - 36), (101, 0, nt - 36)],
+          [(0, 0, 0), (1, 1, 1), (2, 0, 0), (3, 0, 0), (4, 0, 0)],
           [(11, ""), (0, "Creature\\Testwolf\\TestwolfEyes.blp")], [0, 1], [(0, 0), (0, 1)], wolf_bones, seqs, [1000])
 write("Creature/Testwolf/Testwolf.m2", wolf)
 write("Creature/Testwolf/TestwolfSkinGrey.blp", blp(3))
@@ -204,8 +206,10 @@ def wowee_geosets(scalp, f, robe=0, boots=0, cape=0):
 keep = wowee_geosets(5, (102, 201, 301), robe=1, boots=1)
 exp = {
     "displays": {
-        "1001": {"model": fnv("creature/testwolf/testwolf.m2"), "scale": 1.8, "skin1": fnv("Creature\\Testwolf\\TestwolfSkinGrey.blp")},
-        "1002": {"model": fnv("creature/testwolf/testwolf.m2"), "scale": 1.5, "skin1": fnv("Creature\\Testwolf\\TestwolfSkinBlack.blp")},
+        "1001": {"model": fnv("creature/testwolf/testwolf.m2"), "scale": 1.8, "skin1": fnv("Creature\\Testwolf\\TestwolfSkinGrey.blp"),
+                 "geosets": [0, 100]},
+        "1002": {"model": fnv("creature/testwolf/testwolf.m2"), "scale": 1.5, "skin1": fnv("Creature\\Testwolf\\TestwolfSkinBlack.blp"),
+                 "geosets": [0, 100]},
         "1003": {"model": fnv("character/human/male/humanmale.m2"), "scale": 1.0,
                  "body": fnv("Textures\\BakedNpcTextures\\HumanGuard.blp"), "hair": fnv("Character\\Human\\Hair04_07.blp"),
                  "geosets": keep}},
