@@ -63,35 +63,7 @@ struct CharSectionsLayout {
 
 CharSectionsLayout detectCharSectionsLayout(const Dbc& sections) {
     CharSectionsLayout layout;
-    if (sections.fields < 10 || !sections.records) return layout;
-    auto isTexturePath = [](std::string path) {
-        std::transform(path.begin(), path.end(), path.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-        return path.find(".blp") != std::string::npos && (path.find('\\') != std::string::npos || path.find('/') != std::string::npos);
-    };
-    uint32_t wotlkPaths = 0, legacyPaths = 0;
-    for (uint32_t r = 0; r < sections.records; ++r) {
-        wotlkPaths += isTexturePath(sections.str(r, 4)) + isTexturePath(sections.str(r, 5));
-        legacyPaths += isTexturePath(sections.str(r, 7)) + isTexturePath(sections.str(r, 8));
-    }
-    if (wotlkPaths != legacyPaths) {
-        if (wotlkPaths > legacyPaths) {
-            layout.texture1 = 4;
-            layout.texture2 = 5;
-            layout.texture3 = 6;
-            layout.flags = 7;
-            layout.variation = 8;
-            layout.color = 9;
-        }
-        return layout;
-    }
-    const uint32_t samples = std::min(sections.records, 20u);
-    uint32_t large = 0, small = 0;
-    for (uint32_t r = 0; r < samples; ++r) {
-        // WotLK stores a string offset at field 4; the variation-first layout stores a small index there.
-        if (sections.u32(r, layout.variation) > 50) ++large;
-        else ++small;
-    }
-    if (large > small) {
+    if (sections.fields >= 10) {
         layout.texture1 = 4;
         layout.texture2 = 5;
         layout.texture3 = 6;
@@ -266,13 +238,23 @@ static void convertCharactersImpl(const Options& o, const DataDir& data, PackWri
         std::fprintf(stderr, "players: ChrRaces.dbc is missing or not the WotLK 3.3.5a layout\n");
         return;
     }
-    std::vector<std::pair<uint32_t, std::string>> playableRaces;
+    struct PlayableRace {
+        uint32_t id, maleDisplay, femaleDisplay;
+        std::string prefix;
+    };
+    std::vector<PlayableRace> playableRaces;
     for (uint32_t r = 0; r < races->records; ++r) {
         const uint32_t id = races->u32(r, 0), flags = races->u32(r, dbc335a::chrRaces::Flags);
         const uint32_t expansion = races->u32(r, dbc335a::chrRaces::RequiredExpansion);
         std::string prefix = races->str(r, dbc335a::chrRaces::ClientPrefix);
         if (id && !prefix.empty() && !(flags & dbc335a::chrRaces::NotPlayable) && expansion <= 2)
-            playableRaces.emplace_back(id, std::move(prefix));
+            playableRaces.push_back({id, races->u32(r, dbc335a::chrRaces::MaleDisplayID),
+                                     races->u32(r, dbc335a::chrRaces::FemaleDisplayID), std::move(prefix)});
+    }
+    std::map<uint32_t, std::string> raceModelPath;
+    for (uint32_t r = 0; r < cdi.records; ++r) {
+        auto mp = modelPath.find(cdi.u32(r, dbc335a::creatureDisplayInfo::ModelID));
+        if (mp != modelPath.end() && !mp->second.empty()) raceModelPath[cdi.u32(r, 0)] = mp->second;
     }
     const int A = W3D_CHAR_ATLAS;
     // CIMG id: the layer's path hash mixed with its region, so one file in two places stays two entries.
@@ -312,15 +294,23 @@ static void convertCharactersImpl(const Options& o, const DataDir& data, PackWri
         ++st.charImages;
         return id;
     };
-    for (const auto& [race, folder] : playableRaces)
+    for (const PlayableRace& playable : playableRaces)
         for (uint32_t sex = 0; sex <= 1; ++sex) {
+            const uint32_t race = playable.id;
             const char* sx = sex ? "Female" : "Male";
             progress(true, "players: race %u %s, %zu layers so far", race, sx, st.charImages);
-            const std::string m2 = "Character\\" + folder + "\\" + sx + "\\" + folder + sx + ".m2";
-            const ModelInfo& mi = modelFor(m2);
+            const uint32_t displayId = sex ? playable.femaleDisplay : playable.maleDisplay;
+            auto displayPath = raceModelPath.find(displayId);
+            const std::string modelName =
+                displayId && displayPath != raceModelPath.end()
+                    ? displayPath->second
+                    : "Character\\" + playable.prefix + "\\" + sx + "\\" + playable.prefix + sx + ".m2";
+            const ModelInfo& mi = modelFor(modelName);
             if (!mi.ok) {
                 ++st.charRacesFailed;
-                if (o.verbose) std::printf("  player race %u %s: model not found for ChrRaces prefix %s\n", race, sx, folder.c_str());
+                if (o.verbose)
+                    std::printf("  player race %u %s: model not found for ChrRaces prefix %s\n", race, sx,
+                                playable.prefix.c_str());
                 continue;
             }
             W3dCharHeader hdr{};
@@ -329,7 +319,7 @@ static void convertCharactersImpl(const Options& o, const DataDir& data, PackWri
             hdr.modelId = mi.id;
             hdr.scale = 1.0f;
             // Scale of the race's own display: a CreatureDisplayInfo row on this model without extra info.
-            std::string want = DataDir::normalize(m2);
+            std::string want = DataDir::normalize(wowee::pipeline::modelPathToM2(modelName));
             for (uint32_t r = 0; r < cdi.records; ++r) {
                 auto mp = modelPath.find(cdi.u32(r, dbc335a::creatureDisplayInfo::ModelID));
                 if (mp == modelPath.end() || cdi.u32(r, dbc335a::creatureDisplayInfo::ExtendedDisplayInfoID) != 0) continue;
@@ -403,8 +393,8 @@ static void convertCharactersImpl(const Options& o, const DataDir& data, PackWri
             ++st.charRaces;
             st.charSections += secs.size();
             if (o.verbose)
-                std::printf("  player %s %s: %zu sections, %zu styles, scale %.2f\n", folder.c_str(), sx, secs.size(), styles.size(),
-                            hdr.scale);
+                std::printf("  player %s %s: %zu sections, %zu styles, scale %.2f\n", playable.prefix.c_str(), sx, secs.size(),
+                            styles.size(), hdr.scale);
         }
 }
 

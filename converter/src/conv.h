@@ -431,7 +431,7 @@ constexpr uint32_t ModelName = 1, ModelTexture = 3, InventoryIcon = 5, GeosetGro
 constexpr uint32_t HelmetGeosetVisID = 13, Texture = 15;
 }  // namespace itemDisplayInfo
 namespace chrRaces {
-constexpr uint32_t Flags = 1, ClientPrefix = 6, RequiredExpansion = 68;
+constexpr uint32_t Flags = 1, MaleDisplayID = 4, FemaleDisplayID = 5, ClientPrefix = 6, RequiredExpansion = 68;
 constexpr uint32_t NotPlayable = 0x01;
 }  // namespace chrRaces
 namespace chrClasses {

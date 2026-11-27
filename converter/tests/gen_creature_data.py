@@ -96,6 +96,7 @@ race_rows = []
 for race_id, prefix in enumerate(("Human", "Orc", "Dwarf", "NightElf", "Scourge", "Tauren", "Gnome", "Troll"), 1):
     row = [0] * 69
     row[0], row[6] = race_id, prefix
+    if race_id == 1: row[4] = 49   # ChrRaces male display -> CreatureDisplayInfo -> .mdx model path
     race_rows.append(row)
 write("DBFilesClient/ChrRaces.dbc", dbc(69, race_rows))
 
