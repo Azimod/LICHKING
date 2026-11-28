@@ -16,6 +16,9 @@ The expectations (textures and geosets per display) are derived here independent
 import json, os, struct, sys
 
 out, exp_path = sys.argv[1], sys.argv[2]
+charsections_layout = sys.argv[3] if len(sys.argv) > 3 else "stock"
+if charsections_layout not in ("stock", "alternate"):
+    raise SystemExit("CharSections layout must be 'stock' or 'alternate'")
 
 def write(path, data):
     p = os.path.join(out, path.replace("\\", "/"))
@@ -178,9 +181,14 @@ cs_rows = [  # (section, variation, colour, tex1, tex2) for race 1 sex 0, in tab
     (4, 0, 0, HM + "HumanMaleNakedPelvisSkin00_00.blp", ""),
     (3, 4, 3, "Character\\Human\\Hair04_03.blp", ""),
 ]
-# WotLK CharSections: ID, race, sex, section, TextureName[3], flags, variation, colour.
-write("DBFilesClient/CharSections.dbc", dbc(10, [[k + 1, 1, 0, sec, t1, t2, "", 0, var, col]
-                                                 for k, (sec, var, col, t1, t2) in enumerate(cs_rows)]))
+# Stock WotLK is textures-first; the supported alternate is variation-first.
+if charsections_layout == "stock":
+    section_rows = [[k + 1, 1, 0, sec, t1, t2, "", 0, var, col]
+                    for k, (sec, var, col, t1, t2) in enumerate(cs_rows)]
+else:
+    section_rows = [[k + 1, 1, 0, sec, var, col, t1, t2, "", 0]
+                    for k, (sec, var, col, t1, t2) in enumerate(cs_rows)]
+write("DBFilesClient/CharSections.dbc", dbc(10, section_rows))
 
 # ------------------------------------------------------------ expectations
 def fnv(s):

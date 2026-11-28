@@ -10,6 +10,152 @@ int main() {
     static_assert(UF::UNIT_DISPLAYID == 67 && UF::UNIT_NATIVEDISPLAYID == 68 && UF::PLAYER_VISIBLE_ITEM_1_0 == 283);
     static_assert(UF::UNIT_DYNAMIC_FLAGS == 79 && UF::UNIT_DYNFLAG_DEAD == 0x20);
     GameSession game;
+    {
+        const uint64_t player = 0xF130000045000301ull;
+        const uint64_t banker = 0xF130000045000302ull;
+        const float pos[3] = {0, 0, 0};
+        WorldClient world;
+        world.beginOffline(player, {}, 0, pos, 0);
+        GameSession vault;
+        vault.attach(world, 100);
+        Writer playerUpdate;
+        playerUpdate.u32(1); playerUpdate.u8(3); playerUpdate.packedGuid(player); playerUpdate.u8(4);
+        playerUpdate.u16(0x0001 | 0x0040);
+        playerUpdate.f32(0); playerUpdate.f32(0); playerUpdate.f32(0); playerUpdate.f32(0);
+        uint32_t masks[(UF::PLAYER_FIELD_COINAGE / 32) + 1] = {};
+        const int top = (UF::PLAYER_FIELD_COINAGE / 32) + 1;
+        masks[UF::PLAYER_GUILDID / 32] |= 1u << (UF::PLAYER_GUILDID % 32);
+        masks[UF::PLAYER_FIELD_COINAGE / 32] |= 1u << (UF::PLAYER_FIELD_COINAGE % 32);
+        playerUpdate.u8((uint8_t)top);
+        for (int i = 0; i < top; ++i) playerUpdate.u32(masks[i]);
+        for (int block = 0; block < top; ++block) for (int bit = 0; bit < 32; ++bit) {
+            const int field = block * 32 + bit;
+            if (field == UF::PLAYER_GUILDID) playerUpdate.u32(77);
+            else if (field == UF::PLAYER_FIELD_COINAGE) playerUpdate.u32(5000);
+        }
+        assert(vault.objects.parseUpdate(playerUpdate.b.data(), playerUpdate.b.size(), 100));
+        WorldObject* self = vault.objects.find(player);
+        assert(self);
+        vault.bank.open = true;
+        vault.bank.npc = banker;
+        vault.guild.id = 77;
+        vault.guild.name = "Keep this roster";
+        vault.guild.members.push_back({1, 1, "Member", "", 0, 0, 80, 1, 0});
+        uint16_t sentOp = 0;
+        Bytes sent;
+        vault.tap = [&](uint32_t, int direction, uint16_t op, const Bytes& payload) {
+            if (direction == 1) { sentOp = op; sent = payload; }
+        };
+
+        vault.openGuildBank(banker, 200);
+        assert(sentOp == 0x3E6 && !vault.guildBank.open && vault.guildBank.pending);
+        {
+            Reader r(sent);
+            assert(r.u64() == banker && r.u8() == 1 && !r.bad && !r.left());
+        }
+
+        Writer full;
+        full.u64(9000); full.u8(0); full.u32(0xFFFFFFFFu); full.u8(1);
+        full.u8(2); full.cstr("Main"); full.cstr("INV_Misc_Bag_08"); full.cstr("Other"); full.cstr("INV_Misc_Bag_09");
+        full.u8((uint8_t)kGuildBankSlotCount);
+        for (uint8_t slot = 0; slot < kGuildBankSlotCount; ++slot) {
+            full.u8(slot);
+            if (slot != 3) { full.u32(0); continue; }
+            full.u32(1234); full.u32(5); full.u32(88); full.u32(0xAABBCCDD);
+            full.u32(4); full.u32(9); full.u8(2); full.u8(2);
+            full.u8(0); full.u32(101); full.u8(1); full.u32(202);
+        }
+        assert(vault.handle(0x3E8, full.b, 250));
+        assert(vault.guildBank.open && !vault.guildBank.pending && vault.guildBank.tabsKnown);
+        assert(vault.guildBank.money == 9000 && vault.guildBank.withdrawLimit == -1);
+        assert(vault.guildBank.tabs.size() == 2 && vault.guildBank.tabs[1].name == "Other");
+        const GuildBankItem& fullItem = vault.guildBank.slots[3];
+        assert(fullItem.entry == 1234 && fullItem.count == 4 && fullItem.flags == 5 && fullItem.enchant == 9);
+        assert(fullItem.randomProperty == 88 && fullItem.randomSeed == 0xAABBCCDD && fullItem.charges == 2);
+        assert(fullItem.socketEnchants.size() == 2 && fullItem.socketEnchants[0] == 101 && fullItem.socketEnchants[1] == 202);
+
+        vault.queryGuildBankTab(1, 300);
+        assert(sentOp == 0x3E7 && vault.guildBank.pending);
+        {
+            Reader r(sent);
+            assert(r.u64() == banker && r.u8() == 1 && r.u8() == 1 && !r.bad && !r.left());
+        }
+
+        Writer partial;
+        partial.u64(3000); partial.u8(1); partial.u32(500); partial.u8(0); partial.u8(2);
+        partial.u8(0); partial.u32(0);
+        partial.u8(4); partial.u32(5678); partial.u32(0); partial.u32(0);
+        partial.u32(2); partial.u32(0); partial.u8(0); partial.u8(0);
+        assert(vault.handle(0x3E8, partial.b, 350));
+        assert(vault.guildBank.tabs.size() == 2 && vault.guildBank.tabs[0].name == "Main");
+        assert(vault.guildBank.tab == 1 && vault.guildBank.money == 3000 && vault.guildBank.withdrawLimit == 500);
+        assert(vault.guildBank.slots[3].entry == 0 && vault.guildBank.slots[4].entry == 5678);
+
+        const uint64_t unchangedMoney = vault.guildBank.money;
+        Writer truncated;
+        truncated.u64(1); truncated.u8(1); truncated.u32(1); truncated.u8(1);
+        truncated.u8(1); truncated.cstr("Truncated"); truncated.cstr("Icon");
+        assert(vault.handle(0x3E8, truncated.b, 400));
+        assert(vault.guildBank.money == unchangedMoney && vault.guildBank.tabs[0].name == "Main");
+
+        Writer excessiveTabs;
+        excessiveTabs.u64(1); excessiveTabs.u8(0); excessiveTabs.u32(0); excessiveTabs.u8(1); excessiveTabs.u8(9);
+        assert(vault.handle(0x3E8, excessiveTabs.b, 410));
+        Writer excessiveSlots;
+        excessiveSlots.u64(1); excessiveSlots.u8(1); excessiveSlots.u32(0); excessiveSlots.u8(0); excessiveSlots.u8(99);
+        assert(vault.handle(0x3E8, excessiveSlots.b, 420));
+        assert(vault.guildBank.money == unchangedMoney && vault.guildBank.tabs.size() == 2);
+
+        InvItem item;
+        item.guid = 0x400000001ull; item.entry = 2222; item.bag = 0xFF; item.slot = 25;
+        vault.depositGuildBankItem(item, 5, 500);
+        assert(sentOp == 0x3E9);
+        {
+            Reader r(sent);
+            assert(r.u64() == banker && r.u8() == 0 && r.u8() == 1 && r.u8() == 5 && r.u32() == 0);
+            assert(r.u8() == 0 && r.u8() == 0xFF && r.u8() == 25 && r.u8() == 0 && r.u32() == 0);
+            assert(!r.bad && !r.left());
+        }
+        assert(vault.guildBank.slots[5].entry == 0);
+        vault.withdrawGuildBankItem(4, 510);
+        assert(sentOp == 0x3E9);
+        {
+            Reader r(sent);
+            assert(r.u64() == banker && r.u8() == 0 && r.u8() == 1 && r.u8() == 4 && r.u32() == 0);
+            assert(r.u8() == 1 && r.u32() == 0 && r.u8() == 1 && r.u32() == 0 && !r.bad && !r.left());
+        }
+        assert(vault.guildBank.slots[4].entry == 5678);
+
+        assert(!vault.depositGuildBankMoney(5001, 520));
+        assert(vault.depositGuildBankMoney(1000, 530) && sentOp == 0x3EC);
+        {
+            Reader r(sent);
+            assert(r.u64() == banker && r.u32() == 1000 && !r.bad && !r.left());
+        }
+        assert(!vault.withdrawGuildBankMoney(501, 540));
+        assert(!vault.withdrawGuildBankMoney(3001, 550));
+        assert(vault.withdrawGuildBankMoney(500, 560) && sentOp == 0x3ED);
+        {
+            Reader r(sent);
+            assert(r.u64() == banker && r.u32() == 500 && !r.bad && !r.left());
+        }
+        assert(vault.bank.open && vault.bank.npc == banker && vault.guild.name == "Keep this roster");
+        assert(vault.guild.members.size() == 1 && vault.guild.members[0].name == "Member");
+
+        Writer empty;
+        empty.u64(3000); empty.u8(1); empty.u32(500); empty.u8(0); empty.u8(0);
+        assert(vault.handle(0x3E8, empty.b, 570));
+        assert(vault.guildBank.open && vault.guildBank.tabs.size() == 2);
+        for (const GuildBankItem& slot : vault.guildBank.slots) assert(slot.entry == 0);
+
+        Writer eightTabs;
+        eightTabs.u64(0); eightTabs.u8(7); eightTabs.u32(0xFFFFFFFFu); eightTabs.u8(1); eightTabs.u8(8);
+        for (int i = 0; i < 8; ++i) { eightTabs.cstr("Tab"); eightTabs.cstr("Icon"); }
+        eightTabs.u8(0);
+        assert(vault.handle(0x3E8, eightTabs.b, 580));
+        assert(vault.guildBank.tabs.size() == 8 && vault.guildBank.tab == 7);
+    }
+
     Talent talent;
     talent.id = 9001;
     talent.tree = 1;
@@ -513,16 +659,22 @@ int main() {
     Writer lfgStatus;
     lfgStatus.u8(0); lfgStatus.u8(1); lfgStatus.u8(1); lfgStatus.u8(0); lfgStatus.u8(0); lfgStatus.u8(1);
     lfgStatus.u32(0x01000102); lfgStatus.cstr("");
-    assert(activities.handle(0x360, lfgStatus.b, 3650) && activities.lfg.queued && activities.lfg.dungeonId == 258);
+    activities.lfg.queued = false;
+    activities.lfg.active = true;
+    activities.lfg.dungeonId = 777;
+    assert(activities.handle(0x360, lfgStatus.b, 3650));
+    assert(!activities.lfg.queued && activities.lfg.active && activities.lfg.dungeonId == 777);
+    assert(activities.handle(0x367, lfgStatus.b, 3675));
+    assert(activities.lfg.queued && !activities.lfg.active && activities.lfg.dungeonId == 258);
     Writer lfgLeft;
     lfgLeft.u8(0); lfgLeft.u8(0);
-    assert(activities.handle(0x360, lfgLeft.b, 3700) && !activities.lfg.queued);
+    assert(activities.handle(0x367, lfgLeft.b, 3700) && !activities.lfg.queued && !activities.lfg.active);
 
     Writer lfgGroupStatus;
     lfgGroupStatus.u8(1); lfgGroupStatus.u8(1); lfgGroupStatus.u8(0);
     lfgGroupStatus.u8(0); lfgGroupStatus.u8(0); lfgGroupStatus.u8(1);
     lfgGroupStatus.u32(0x01000102); lfgGroupStatus.cstr("");
-    assert(activities.handle(0x360, lfgGroupStatus.b, 3750));
+    assert(activities.handle(0x367, lfgGroupStatus.b, 3750));
     assert(activities.lfg.active && !activities.lfg.queued && activities.lfg.dungeonId == 258);
     activities.lfgTeleport(false, 3800);
     assert(activityOpcode == 0x370);

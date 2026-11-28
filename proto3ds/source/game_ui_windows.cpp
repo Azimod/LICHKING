@@ -592,8 +592,14 @@ void GameUi::drawBank(w3n::GameSession& g, const Input& in) {
     btn(2, kTop + 2, 70, 19, tr("Bank", "Банк"), Act::BankMode, 0, bankMode_ == 0 ? Style::ToggleOn : Style::Toggle, Font::Small);
     btn(74, kTop + 2, 70, 19, tr("Bags", "Сумки"), Act::BankMode, 1, bankMode_ == 1 ? Style::ToggleOn : Style::Toggle, Font::Small);
     char b[48];
-    snprintf(b, sizeof b, "%s %d/6", tr("bag slots", "ячейки сумок"), g.bankBagSlots());
-    list_.text(150, kTop + 6, b, kGrey);
+    if (g.guildId()) {
+        btn(148, kTop + 2, 70, 19, tr("Guild", "Гильд."), Act::GuildBankOpen, 0, Style::Normal, Font::Small);
+        snprintf(b, sizeof b, "%d/6", g.bankBagSlots());
+        list_.text(222, kTop + 6, b, kGrey);
+    } else {
+        snprintf(b, sizeof b, "%s %d/6", tr("bag slots", "ячейки сумок"), g.bankBagSlots());
+        list_.text(150, kTop + 6, b, kGrey);
+    }
     btn(kTouchW - 52, kTop + 2, 50, 19, "✕", Act::BankClose, 0, Style::Normal, Font::Small);
     std::vector<w3n::InvItem> items = bankMode_ == 0 ? g.bankItems() : sellable(g);
     if (bankMode_ == 0)   // the bank bags themselves are not moved from here
@@ -625,6 +631,95 @@ void GameUi::drawBank(w3n::GameSession& g, const Input& in) {
             bankMode_ == 0 ? Act::BankWithdraw : Act::BankDeposit, 0, Style::Primary, Font::Small);
     if (g.bankBagSlots() < 6) btn(106, by, 104, 22, tr("Buy bag slot", "Купить ячейку"), Act::BankBuySlot, 0, Style::Normal, Font::Small);
     pager(by, page_, pages);
+}
+
+void GameUi::drawGuildBank(w3n::GameSession& g, const Input& in) {
+    (void)in;
+    const w3n::GuildBankState& bank = g.guildBank;
+    btn(2, kTop + 2, 58, 18, tr("Vault", "Банк"), Act::GuildBankMode, 0,
+        guildBankMode_ == 0 ? Style::ToggleOn : Style::Toggle, Font::Small);
+    btn(62, kTop + 2, 58, 18, tr("Bags", "Сумки"), Act::GuildBankMode, 1,
+        guildBankMode_ == 1 ? Style::ToggleOn : Style::Toggle, Font::Small);
+    list_.textFit(124, kTop + 5, std::string(tr("Guild: ", "Гильдия: ")) + std::to_string(bank.money) + "c",
+                  kTouchW - 180, kGold, true, Font::Small);
+    btn(kTouchW - 52, kTop + 2, 50, 18, "✕", Act::GuildBankClose, 0, Style::Normal, Font::Small);
+
+    if (!bank.tabsKnown || bank.tabs.empty()) {
+        list_.text(8, kTop + 28, bank.pending ? tr("Loading guild bank...", "Загрузка банка гильдии...")
+                                             : tr("No guild bank tabs.", "Нет вкладок банка гильдии."),
+                   kGrey, true, Font::Normal);
+        btn(2, kTabY - 24, 80, 20, tr("Close", "Закрыть"), Act::GuildBankClose, 0, Style::Normal, Font::Small);
+        return;
+    }
+    for (size_t i = 0; i < bank.tabs.size(); ++i) {
+        const std::string label = bank.tabs[i].name.empty() ? std::to_string(i + 1) : bank.tabs[i].name;
+        btn(2 + (int)i * 39, kTop + 22, 37, 18, label, Act::GuildBankTab, (int)i,
+            bank.tab == i ? Style::ToggleOn : Style::Toggle, Font::Small);
+    }
+
+    std::vector<w3n::InvItem> bagItems;
+    const int itemCount = guildBankMode_ == 0 ? (int)w3n::kGuildBankSlotCount : (int)(bagItems = sellable(g)).size();
+    const int per = 14, pages = std::max(1, (itemCount + per - 1) / per);
+    guildBankPage_ = std::clamp(guildBankPage_, 0, pages - 1);
+    btn(2, kTop + 42, 28, 17, "<", Act::GuildBankPage, -1,
+        guildBankPage_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
+    list_.text(34, kTop + 46, std::to_string(guildBankPage_ + 1) + "/" + std::to_string(pages), kGrey, false, Font::Small);
+    btn(78, kTop + 42, 28, 17, ">", Act::GuildBankPage, 1,
+        guildBankPage_ + 1 < pages ? Style::Normal : Style::Disabled, Font::Small);
+
+    const int cell = 42, top = kTop + 62;
+    for (int k = 0; k < per; ++k) {
+        const int idx = guildBankPage_ * per + k;
+        if (idx >= itemCount) break;
+        const int x = 5 + (k % 7) * 45, y = top + (k / 7) * cell;
+        if (guildBankMode_ == 0) {
+            const w3n::GuildBankItem& slot = bank.slots[idx];
+            w3n::InvItem item;
+            item.entry = slot.entry;
+            item.count = slot.count;
+            list_.rect(x, y, 40, 38, slot.entry ? kRow : kRowAlt);
+            if (slot.entry) {
+                const w3n::ItemInfo* info = g.itemInfo(slot.entry);
+                itemGlow(item, x + 1, y + 1, 36);
+                iconBox(x + 1, y + 1, 36, itemIcon(g, slot.entry), g.itemName(slot.entry),
+                        qualityColor(info ? info->quality : 1));
+                if (slot.count > 1) list_.textRight(x + 38, y + 26, std::to_string(slot.count), kWhite, true);
+            }
+            if (guildBankSel_ == idx) list_.outline(x - 1, y - 1, 42, 40, kGold);
+            region(x - 1, y - 1, 42, 40, Act::GuildBankSlotPick, idx);
+        } else {
+            const w3n::InvItem& item = bagItems[idx];
+            const w3n::ItemInfo* info = g.itemInfo(item.entry);
+            itemGlow(item, x + 1, y + 1, 36);
+            iconBox(x + 1, y + 1, 36, itemIcon(g, item.entry), g.itemName(item.entry),
+                    qualityColor(info ? info->quality : 1));
+            if (item.count > 1) list_.textRight(x + 38, y + 26, std::to_string(item.count), kWhite, true);
+            if (guildBankBagSel_ == idx) list_.outline(x - 1, y - 1, 42, 40, kGold);
+            region(x - 1, y - 1, 42, 40, Act::GuildBankBagPick, idx);
+        }
+    }
+
+    const int actionY = kTabY - 46;
+    if (guildBankMode_ == 0) {
+        const bool canWithdraw = !bank.pending && guildBankSel_ >= 0 && guildBankSel_ < (int)w3n::kGuildBankSlotCount &&
+                                 bank.slots[guildBankSel_].entry;
+        btn(2, actionY, 92, 20, tr("To bags", "В сумки"), Act::GuildBankWithdraw, 0,
+            canWithdraw ? Style::Primary : Style::Disabled, Font::Small);
+        if (!canWithdraw) list_.text(98, actionY + 5, tr("Select an item", "Выберите предмет"), kGrey, false, Font::Small);
+    } else {
+        bool hasEmptySlot = false;
+        for (const w3n::GuildBankItem& slot : bank.slots) hasEmptySlot |= slot.entry == 0;
+        const bool canDeposit = !bank.pending && guildBankBagSel_ >= 0 &&
+                                guildBankBagSel_ < (int)bagItems.size() && hasEmptySlot;
+        btn(2, actionY, 92, 20, tr("To guild bank", "В банк гильдии"), Act::GuildBankDeposit, 0,
+            canDeposit ? Style::Primary : Style::Disabled, Font::Small);
+        if (!canDeposit) list_.text(98, actionY + 5, tr("Select an item", "Выберите предмет"), kGrey, false, Font::Small);
+    }
+    btn(2, kTabY - 23, 150, 20, tr("Deposit copper", "Внести медь"), Act::GuildBankDepositMoney, 0,
+        g.money() && !bank.pending ? Style::Normal : Style::Disabled, Font::Small);
+    const bool mayWithdraw = bank.money && (bank.withdrawLimit == -1 || bank.withdrawLimit > 0) && !bank.pending;
+    btn(156, kTabY - 23, 160, 20, tr("Withdraw copper", "Снять медь"), Act::GuildBankWithdrawMoney, 0,
+        mayWithdraw ? Style::Normal : Style::Disabled, Font::Small);
 }
 
 // ------------------------------------------------------------------ flight master: the known nodes of this continent

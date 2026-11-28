@@ -9,13 +9,13 @@ namespace {
 enum : uint16_t {
     SMSG_NEW_WORLD = 0x03E, SMSG_TRANSFER_PENDING = 0x03F,
     SMSG_LOGIN_SETTIMESPEED = 0x042, SMSG_GAMETIME_UPDATE = 0x043, SMSG_GAMETIME_SET = 0x045, SMSG_GAMESPEED_SET = 0x047,
-    SMSG_ACCOUNT_DATA_TIMES = 0x209, SMSG_LOGIN_VERIFY_WORLD = 0x236, SMSG_FEATURE_SYSTEM_STATUS = 0x33C,
+    SMSG_ACCOUNT_DATA_TIMES = 0x209, SMSG_LOGIN_VERIFY_WORLD = 0x236, SMSG_FEATURE_SYSTEM_STATUS = 0x3C9,
     SMSG_TIME_SYNC_REQ = 0x390, CMSG_TIME_SYNC_RESP = 0x391,
     SMSG_TUTORIAL_FLAGS = 0x0FD, CMSG_READY_FOR_ACCOUNT_DATA_TIMES = 0x4FF,
     SMSG_CONVERT_RUNE = 0x486, SMSG_RESYNC_RUNES = 0x487, SMSG_ADD_RUNE_POWER = 0x488,
     SMSG_UPDATE_COMBO_POINTS = 0x39D,
     SMSG_ACHIEVEMENT_EARNED = 0x468, SMSG_CRITERIA_UPDATE = 0x46A, SMSG_ALL_ACHIEVEMENT_DATA = 0x47D,
-    SMSG_LFG_UPDATE_STATUS = 0x360,
+    SMSG_UPDATE_LFG_LIST = 0x360,
     SMSG_LFG_PROPOSAL_UPDATE = 0x361, CMSG_LFG_PROPOSAL_RESULT = 0x362,
     CMSG_LFG_JOIN = 0x35C, CMSG_LFG_LEAVE = 0x35D, SMSG_LFG_UPDATE_PLAYER = 0x367,
     CMSG_LFG_TELEPORT = 0x370,
@@ -207,6 +207,7 @@ void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
     guildInviteFrom.clear();
     guildInviteName.clear();
     bank = BankWindow();
+    guildBank = GuildBankState();
     taxi = TaxiWindow();
     mail = MailWindow();
     newMail = false;
@@ -471,7 +472,8 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             if (!r.bad && id && earner == self_) completedAchievements.insert(id);
             return true;
         }
-        case SMSG_LFG_UPDATE_STATUS:
+        case SMSG_UPDATE_LFG_LIST:
+            return true;
         case SMSG_LFG_UPDATE_PLAYER: {
             r.u8();                         // update type
             const bool joined = r.u8() != 0;

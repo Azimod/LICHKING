@@ -47,6 +47,14 @@ struct Dbc {
         uint32_t v; std::memcpy(&v, &b[20 + (size_t)r * recSize + f * 4], 4); return v;
     }
     float f32(uint32_t r, uint32_t f) const { uint32_t v = u32(r, f); float x; std::memcpy(&x, &v, 4); return x; }
+    bool validStringOffset(uint32_t off) const {
+        if (off == 0) return true;
+        if (off >= strSize) return false;
+        const size_t base = 20 + (size_t)records * recSize;
+        const char* strings = (const char*)&b[base];
+        if (strings[off - 1] != '\0') return false;
+        return std::memchr(strings + off, '\0', strSize - off) != nullptr;
+    }
     std::string str(uint32_t r, uint32_t f) const {
         uint32_t off = u32(r, f);
         size_t base = 20 + (size_t)records * recSize;
@@ -61,17 +69,61 @@ struct CharSectionsLayout {
     uint32_t texture1 = 6, texture2 = 7, texture3 = 8, flags = 9;
 };
 
-CharSectionsLayout detectCharSectionsLayout(const Dbc& sections) {
-    CharSectionsLayout layout;
-    if (sections.fields >= 10) {
-        layout.texture1 = 4;
-        layout.texture2 = 5;
-        layout.texture3 = 6;
-        layout.flags = 7;
-        layout.variation = 8;
-        layout.color = 9;
+struct CharSectionsLayoutScore {
+    uint32_t invalidOffsets = 0, nonTextureStrings = 0, implausibleAppearance = 0;
+    uint32_t nonEmptyStrings = 0;
+};
+
+CharSectionsLayoutScore scoreCharSectionsLayout(const Dbc& sections, const CharSectionsLayout& layout) {
+    CharSectionsLayoutScore score;
+    const uint32_t textureFields[] = {layout.texture1, layout.texture2, layout.texture3};
+    for (uint32_t r = 0; r < sections.records; ++r) {
+        for (uint32_t f : textureFields) {
+            const uint32_t off = sections.u32(r, f);
+            if (!sections.validStringOffset(off)) {
+                ++score.invalidOffsets;
+                continue;
+            }
+            if (off == 0) continue;
+            std::string value = sections.str(r, f);
+            if (value.empty()) continue;
+            ++score.nonEmptyStrings;
+            if (value.size() < 4 || std::tolower((unsigned char)value[value.size() - 4]) != '.' ||
+                std::tolower((unsigned char)value[value.size() - 3]) != 'b' ||
+                std::tolower((unsigned char)value[value.size() - 2]) != 'l' ||
+                std::tolower((unsigned char)value[value.size() - 1]) != 'p')
+                ++score.nonTextureStrings;
+        }
+        if (sections.u32(r, layout.variation) > 50 || sections.u32(r, layout.color) > 50)
+            ++score.implausibleAppearance;
     }
-    return layout;
+    return score;
+}
+
+CharSectionsLayout detectCharSectionsLayout(const Dbc& sections) {
+    CharSectionsLayout alternate;
+    if (sections.fields < 10 || !sections.records) return alternate;
+
+    CharSectionsLayout stock;
+    stock.texture1 = 4;
+    stock.texture2 = 5;
+    stock.texture3 = 6;
+    stock.flags = 7;
+    stock.variation = 8;
+    stock.color = 9;
+
+    const CharSectionsLayoutScore stockScore = scoreCharSectionsLayout(sections, stock);
+    const CharSectionsLayoutScore alternateScore = scoreCharSectionsLayout(sections, alternate);
+    const auto plausible = [](const CharSectionsLayoutScore& score) {
+        return score.invalidOffsets == 0 && score.nonTextureStrings == 0 &&
+               score.implausibleAppearance == 0 && score.nonEmptyStrings != 0;
+    };
+    const bool stockPlausible = plausible(stockScore);
+    const bool alternatePlausible = plausible(alternateScore);
+    if (stockPlausible != alternatePlausible) return stockPlausible ? stock : alternate;
+
+    std::fprintf(stderr, "creatures: ambiguous CharSections.dbc layout; using stock WotLK columns\n");
+    return stock;
 }
 
 std::string dirOf(const std::string& p) {

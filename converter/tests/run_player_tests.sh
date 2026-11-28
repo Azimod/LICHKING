@@ -11,20 +11,45 @@ set -e -o pipefail
 B=${1:?build dir}
 T=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-/tmp/w3d_players}
-rm -rf "$OUT" && mkdir -p "$OUT/prev"
+rm -rf "$OUT" && mkdir -p "$OUT/prev" "$OUT/prev-alt"
 python3 "$T/gen_wmo_data.py" "$OUT/Data" "$OUT/wmo.json" > /dev/null
 python3 "$T/gen_creature_data.py" "$OUT/Data" "$OUT/crt.json"
+cp -a "$OUT/Data" "$OUT/Data-alt"
+python3 "$T/gen_creature_data.py" "$OUT/Data-alt" "$OUT/crt-alt.json" alternate
 "$B/w3dconv" --data "$OUT/Data" --map Test --tiles 32 48 33 48 --creatures --players -o "$OUT/p.w3dp" | tee "$OUT/conv.log" | grep -E "creatures:|players:|items:|^OK"
 grep -q "players: 1 race/sex models (15 failed), 8 CharSections rows, 7 layers (1 failed)" "$OUT/conv.log"
+"$B/w3dconv" --data "$OUT/Data-alt" --map Test --tiles 32 48 33 48 --creatures --players -o "$OUT/p-alt.w3dp" | tee "$OUT/conv-alt.log" | grep -E "creatures:|players:|items:|^OK"
+grep -q "players: 1 race/sex models (15 failed), 8 CharSections rows, 7 layers (1 failed)" "$OUT/conv-alt.log"
+python3 - "$OUT/p.w3dp" "$OUT/p-alt.w3dp" <<'PY'
+import struct, sys
+
+def entries(path):
+    data = open(path, "rb").read()
+    _, _, count, index = struct.unpack_from("<4I", data)
+    result = {}
+    for i in range(count):
+        kind, entry_id, offset, size = struct.unpack_from("<4I", data, index + i * 16)
+        result[kind, entry_id] = data[offset:offset + size]
+    return result
+
+if entries(sys.argv[1]) != entries(sys.argv[2]):
+    raise SystemExit("stock and alternate CharSections packs differ")
+print("CharSections packs: identical entries")
+PY
 python3 "$T/check_creatures.py" "$OUT/p.w3dp" "$OUT/crt.json" | tail -1
 python3 "$T/check_items.py" "$OUT/p.w3dp" "$OUT/crt.json" | tail -1   # worn items: ITEM / CIMG / MODL, attachments
 python3 "$T/check_glue.py" "$OUT/p.w3dp" "$OUT/crt.json" "$OUT/glue.txt"   # stage 5.29: login / character scenes, glue.txt
+python3 "$T/check_creatures.py" "$OUT/p-alt.w3dp" "$OUT/crt-alt.json" | tail -1
+python3 "$T/check_items.py" "$OUT/p-alt.w3dp" "$OUT/crt-alt.json" | tail -1
+python3 "$T/check_glue.py" "$OUT/p-alt.w3dp" "$OUT/crt-alt.json" "$OUT/glue.txt"
 # 6.35: every CMDL passes w3d_creature_valid (the client refuses the rest); a palette over 24 bones is refused
 g++ -std=c++17 -O1 -g -fsanitize=address,undefined -I"$T/../../common" "$T/creature_valid_test.cpp" -o "$OUT/creature_valid_test"
 "$OUT/creature_valid_test" "$OUT/p.w3dp" | tail -1
 g++ -std=c++20 -O1 -g -fsanitize=address,undefined -I"$T/../../common" "$T/char_test.cpp" -o "$OUT/char_test"
 "$OUT/char_test" "$OUT/p.w3dp" "$OUT/crt.json" "$OUT/prev"
+"$OUT/char_test" "$OUT/p-alt.w3dp" "$OUT/crt-alt.json" "$OUT/prev-alt"
 "$B/creature_test" | tail -1
 "$B/w3dpreview" "$OUT/p.w3dp" "$OUT/prev" --player 1 0 0 0 4 7 2 | head -1
 "$B/w3dpreview" "$OUT/p.w3dp" "$OUT/prev" --player 1 0 0 0 4 7 2 --equip 4=7101,7=7002 | head -1 | grep -q "7 layers"   # worn armour in the preview
+"$B/w3dpreview" "$OUT/p-alt.w3dp" "$OUT/prev-alt" --player 1 0 0 0 4 7 2 | head -1
 echo "PLAYER TESTS: PASS"

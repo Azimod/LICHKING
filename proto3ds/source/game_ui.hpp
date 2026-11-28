@@ -100,7 +100,7 @@ public:
         Pet,       // UI stage 13: the pet's bar, mood, auto-cast, rename, feeding
         Stable,    // UI stage 13: the stable master (hunters)
         Roll,      // 6.88: a group loot roll (Need / Greed / Pass)
-        LfgProposal, BattlegroundReady,
+        LfgProposal, BattlegroundReady, GuildBank,
     };
     Panel panel(const w3n::GameSession& g) const;   // what the centre area shows now
     Tab tab() const { return tab_; }
@@ -130,7 +130,9 @@ public:
         SkillPick, SkillHeader, SkillAbandon,   // 6.19: the skills page
         SocialPick, FriendAdd, FriendRemove, IgnoreAdd, IgnoreRemove, Whisper, GroupInvite, GroupLeave, GroupKick,
         GroupPromote, GuildRefresh, GuildAccept, GuildDecline,
-        BankPick, BankDeposit, BankWithdraw, BankBuySlot, BankClose, BankMode,
+        BankPick, BankDeposit, BankWithdraw, BankBuySlot, BankClose, BankMode, GuildBankOpen,
+        GuildBankTab, GuildBankSlotPick, GuildBankBagPick, GuildBankDeposit, GuildBankWithdraw,
+        GuildBankDepositMoney, GuildBankWithdrawMoney, GuildBankPage, GuildBankClose, GuildBankMode,
         TaxiPick, TaxiFly, TaxiClose,
         MailPick, MailTakeMoney, MailTakeItem, MailDelete, MailCompose, MailSend, MailClose, MailBack, MailField,
         AuctionMode, AuctionSearch, AuctionPick, AuctionBuyout, AuctionBid, AuctionSell, AuctionSellPick,
@@ -314,6 +316,7 @@ private:
     void drawInspect(w3n::GameSession& g);
     void drawConfirm();
     void drawBank(w3n::GameSession& g, const Input& in);
+    void drawGuildBank(w3n::GameSession& g, const Input& in);
     void drawTaxi(w3n::GameSession& g, const Input& in);
     void drawMail(w3n::GameSession& g, const Input& in);
     void drawAuction(w3n::GameSession& g, const Input& in);
@@ -435,6 +438,8 @@ private:
     std::vector<Button> pickerCells_;   // the crossbar picker's cells (arg = slot)
     // windows of stage 6
     int bankSel_ = -1, bankMode_ = 0;
+    int guildBankMode_ = 0, guildBankSel_ = -1, guildBankBagSel_ = -1, guildBankPage_ = 0;
+    uint64_t guildBankBagGuid_ = 0;
     int taxiSel_ = -1;
     int mailSel_ = -1, mailView_ = 0;  // 0 list, 1 one letter, 2 compose
     std::string mailTo_, mailSubject_, mailBody_;

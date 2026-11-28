@@ -1482,6 +1482,37 @@ int main(int argc, char** argv) {
                    std::to_string(rogueQueue) + std::to_string(rogueUi) + ")");
         remove(path);
     }
+    {
+        Rig vault;
+        vault.dir = dir;
+        vault.replay(life, [](GameSession&) { return false; });
+        const uint64_t meGuid = vault.s.objects.self();
+        WorldObject* me = vault.s.objects.find(meGuid);
+        bool setup = me != nullptr;
+        if (me) {
+            me->fields.resize(std::max<size_t>(me->fields.size(), UF::PLAYER_GUILDID + 1));
+            me->fields[UF::PLAYER_GUILDID] = 77;
+        }
+        vault.s.bank.open = true;
+        vault.s.bank.npc = 0xF130000045000444ull;
+        vault.s.guild.name = "UI test guild";
+        vault.s.guild.members.push_back({1, 1, "Roster member", "", 0, 0, 80, 1, 0});
+        vault.sent.clear();
+        const bool sentOpen = vault.tap(GameUi::Act::GuildBankOpen) && vault.sentOp(0x3E6);
+        Writer response;
+        response.u64(5000); response.u8(0); response.u32(0xFFFFFFFFu); response.u8(1);
+        response.u8(1); response.cstr("Main"); response.cstr("INV_Misc_Bag_08"); response.u8(0);
+        const bool dispatched = vault.s.handle(0x3E8, response.b, vault.in.nowMs);
+        const bool shown = dispatched && vault.ui.panel(vault.s) == GameUi::Panel::GuildBank;
+        vault.sent.clear();
+        const bool changedTab = shown && vault.tap(GameUi::Act::GuildBankTab, 0) && vault.sentOp(0x3E7);
+        const bool rosterPreserved = vault.s.guild.members.size() == 1 &&
+                                     vault.s.guild.members[0].name == "Roster member";
+        const bool closed = vault.tap(GameUi::Act::GuildBankClose) &&
+                            !vault.s.guildBank.open && vault.s.bank.open;
+        result("guild_bank_ui", setup && sentOpen && shown && changedTab && rosterPreserved && closed,
+               "separate panel, activate/query/close; personal bank and guild roster preserved");
+    }
     {   // contact sheet of every screenshot
         const int cols = 4, w = kTouchW + 8, h = kTouchH + 22;
         int rows = ((int)g_shots.size() + cols - 1) / cols;

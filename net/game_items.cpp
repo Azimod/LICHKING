@@ -22,6 +22,8 @@ enum : uint16_t {
     CMSG_LOOT = 0x15D, CMSG_LOOT_MONEY = 0x15E, CMSG_LOOT_RELEASE = 0x15F, SMSG_LOOT_RESPONSE = 0x160,
     SMSG_LOOT_RELEASE_RESPONSE = 0x161, SMSG_LOOT_REMOVED = 0x162, SMSG_LOOT_MONEY_NOTIFY = 0x163,
     SMSG_LOOT_CLEAR_MONEY = 0x165, SMSG_ITEM_PUSH_RESULT = 0x166,
+    CMSG_GUILD_BANKER_ACTIVATE = 0x3E6, CMSG_GUILD_BANK_QUERY_TAB = 0x3E7, SMSG_GUILD_BANK_LIST = 0x3E8,
+    CMSG_GUILD_BANK_SWAP_ITEMS = 0x3E9, CMSG_GUILD_BANK_DEPOSIT_MONEY = 0x3EC, CMSG_GUILD_BANK_WITHDRAW_MONEY = 0x3ED,
     // 6.88: group loot rolls
     SMSG_LOOT_ALL_PASSED = 0x29E, SMSG_LOOT_ROLL_WON = 0x29F, CMSG_LOOT_ROLL = 0x2A0, SMSG_LOOT_START_ROLL = 0x2A1, SMSG_LOOT_ROLL = 0x2A2,
 };
@@ -29,6 +31,72 @@ constexpr uint16_t kCmsgQuestgiverQueryQuest = 0x186;   // 7.07: a quest-startin
 constexpr uint32_t TARGET_FLAG_UNIT_ = 0x0002, TARGET_FLAG_ITEM_ = 0x0010,
                    TARGET_FLAG_DEST_LOCATION_ = 0x0040, TARGET_FLAG_OBJECT_ = 0x0800;
 constexpr uint32_t kQueryBatch = 8;   // item queries per update(): the answers are ~250 bytes each
+bool parseGuildBankList(const Bytes& data, GuildBankState& state) {
+    Reader r(data);
+    if (!r.need(14)) return false;
+
+    GuildBankState next = state;
+    next.money = r.u64();
+    next.tab = r.u8();
+    next.withdrawLimit = static_cast<int32_t>(r.u32());
+    const bool fullUpdate = r.u8() != 0;
+    if (r.bad || next.tab >= kGuildBankTabCount) return false;
+
+    if (fullUpdate) {
+        const uint8_t count = r.u8();
+        if (r.bad || count > kGuildBankTabCount) return false;
+        std::vector<GuildBankTab> tabs;
+        tabs.reserve(count);
+        for (uint8_t i = 0; i < count; ++i) {
+            GuildBankTab tab;
+            tab.name = r.cstr();
+            tab.icon = r.cstr();
+            if (r.bad || tab.name.size() > 255 || tab.icon.size() > 255) return false;
+            tabs.push_back(std::move(tab));
+        }
+        if (next.tab >= count) return false;
+        next.tabs = std::move(tabs);
+        next.tabsKnown = true;
+    } else if (next.tabsKnown && next.tab >= next.tabs.size()) {
+        return false;
+    }
+
+    const uint8_t slotCount = r.u8();
+    if (r.bad || slotCount > kGuildBankSlotCount) return false;
+    std::array<GuildBankItem, kGuildBankSlotCount> slots{};
+    std::array<bool, kGuildBankSlotCount> seen{};
+    for (uint8_t i = 0; i < slotCount; ++i) {
+        GuildBankItem item;
+        item.slot = r.u8();
+        item.entry = r.u32();
+        if (r.bad || item.slot >= kGuildBankSlotCount || seen[item.slot]) return false;
+        seen[item.slot] = true;
+        if (item.entry) {
+            item.flags = r.u32();
+            item.randomProperty = r.u32();
+            if (item.randomProperty) item.randomSeed = r.u32();
+            item.count = r.u32();
+            item.enchant = r.u32();
+            item.charges = r.u8();
+            const uint8_t socketCount = r.u8();
+            if (r.bad || !item.count || socketCount > 3) return false;
+            item.socketEnchants.reserve(socketCount);
+            for (uint8_t socket = 0; socket < socketCount; ++socket) {
+                r.u8();  // socket index
+                item.socketEnchants.push_back(r.u32());
+            }
+        }
+        if (r.bad) return false;
+        slots[item.slot] = std::move(item);
+    }
+    if (r.bad || r.left()) return false;
+
+    next.slots = std::move(slots);
+    next.open = true;
+    next.pending = false;
+    state = std::move(next);
+    return true;
+}
 
 void writeUseItemHeader(Writer& w, const InvItem& item, uint32_t spellId) {
     w.u8(item.bag);
@@ -60,6 +128,79 @@ const char* lootErrorText(uint8_t e) {
     }
 }
 }  // namespace
+
+void GameSession::openGuildBank(uint64_t npc, uint32_t nowMs) {
+    if (!npc) return;
+    guildBank = GuildBankState();
+    guildBank.npc = npc;
+    guildBank.pending = true;
+    Writer w;
+    w.u64(npc);
+    w.u8(1);
+    send(CMSG_GUILD_BANKER_ACTIVATE, w.b, nowMs);
+}
+
+void GameSession::queryGuildBankTab(uint8_t tab, uint32_t nowMs) {
+    if (!guildBank.npc || tab >= kGuildBankTabCount || (guildBank.tabsKnown && tab >= guildBank.tabs.size())) return;
+    Writer w;
+    w.u64(guildBank.npc);
+    w.u8(tab);
+    w.u8(1);
+    send(CMSG_GUILD_BANK_QUERY_TAB, w.b, nowMs);
+    guildBank.pending = true;
+}
+
+void GameSession::depositGuildBankItem(const InvItem& item, uint8_t slot, uint32_t nowMs) {
+    if (!guildBank.open || guildBank.pending || slot >= kGuildBankSlotCount || !item.guid || !item.entry ||
+        guildBank.slots[slot].entry) return;
+    Writer w;
+    w.u64(guildBank.npc);
+    w.u8(0);                         // inventory <-> guild bank
+    w.u8(guildBank.tab);
+    w.u8(slot);
+    w.u32(0);                        // item entry is ignored by the server
+    w.u8(0);                         // explicit inventory slot
+    w.u8(item.bag);
+    w.u8(item.slot);
+    w.u8(0);                         // character -> bank
+    w.u32(0);                        // whole stack
+    send(CMSG_GUILD_BANK_SWAP_ITEMS, w.b, nowMs);
+}
+
+void GameSession::withdrawGuildBankItem(uint8_t slot, uint32_t nowMs) {
+    if (!guildBank.open || guildBank.pending || slot >= kGuildBankSlotCount || !guildBank.slots[slot].entry) return;
+    Writer w;
+    w.u64(guildBank.npc);
+    w.u8(0);                         // inventory <-> guild bank
+    w.u8(guildBank.tab);
+    w.u8(slot);
+    w.u32(0);                        // item entry is ignored by the server
+    w.u8(1);                         // auto-store into the first free bag slot
+    w.u32(0);                        // whole stack
+    w.u8(1);                         // bank -> character
+    w.u32(0);
+    send(CMSG_GUILD_BANK_SWAP_ITEMS, w.b, nowMs);
+}
+
+bool GameSession::depositGuildBankMoney(uint32_t amount, uint32_t nowMs) {
+    if (!guildBank.open || guildBank.pending || !amount || amount > money()) return false;
+    Writer w;
+    w.u64(guildBank.npc);
+    w.u32(amount);
+    send(CMSG_GUILD_BANK_DEPOSIT_MONEY, w.b, nowMs);
+    return true;
+}
+
+bool GameSession::withdrawGuildBankMoney(uint32_t amount, uint32_t nowMs) {
+    if (!guildBank.open || guildBank.pending || !amount || amount > guildBank.money ||
+        (guildBank.withdrawLimit != -1 &&
+         (guildBank.withdrawLimit <= 0 || amount > static_cast<uint32_t>(guildBank.withdrawLimit)))) return false;
+    Writer w;
+    w.u64(guildBank.npc);
+    w.u32(amount);
+    send(CMSG_GUILD_BANK_WITHDRAW_MONEY, w.b, nowMs);
+    return true;
+}
 
 static std::string enchantTimeText(int32_t ms) {   // 7.16: "9m 59s", "1h 2m", "45s"
     if (ms < 0) ms = 0;
@@ -585,6 +726,10 @@ void GameSession::lootLine(const std::string& text, uint32_t entry, uint32_t now
 bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
     Reader r(data);
     switch (op) {
+        case SMSG_GUILD_BANK_LIST:
+            if (guildBank.npc && !parseGuildBankList(data, guildBank))
+                addLocal("Guild bank data was malformed; the current state was kept.", nowMs);
+            return true;
         case SMSG_ITEM_QUERY_SINGLE_RESPONSE: {
             uint32_t entry = r.u32();
             if (r.bad) return true;

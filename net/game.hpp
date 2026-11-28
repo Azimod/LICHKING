@@ -455,6 +455,22 @@ struct GuildState {
 // Bank slots of the character (bag 255): 39..62 items, 63..68 bank bags (their contents use the slot as bag).
 constexpr uint8_t kSlotBankFirst = 39, kSlotBankEnd = 63, kSlotBankBagFirst = 63, kSlotBankBagEnd = 69;
 struct BankWindow { bool open = false; uint64_t npc = 0; };
+constexpr uint8_t kGuildBankTabCount = 8, kGuildBankSlotCount = 98;
+struct GuildBankItem {
+    uint8_t slot = 0;
+    uint32_t entry = 0, count = 0, flags = 0, enchant = 0, randomProperty = 0, randomSeed = 0;
+    uint8_t charges = 0;
+    std::vector<uint32_t> socketEnchants;
+};
+struct GuildBankTab { std::string name, icon; };
+struct GuildBankState {
+    bool open = false, pending = false, tabsKnown = false;
+    uint64_t npc = 0, money = 0;
+    uint8_t tab = 0;
+    int32_t withdrawLimit = -1;
+    std::vector<GuildBankTab> tabs;
+    std::array<GuildBankItem, kGuildBankSlotCount> slots{};
+};
 struct TaxiWindow {
     bool open = false;
     uint64_t npc = 0;
@@ -1069,6 +1085,14 @@ public:
     void withdrawItem(const InvItem& it, uint32_t nowMs);   // CMSG_AUTOSTORE_BANK_ITEM: from the bank into the bags
     void buyBankSlot(uint32_t nowMs);                    // CMSG_BUY_BANK_SLOT
     void closeBank() { bank = BankWindow(); }
+    GuildBankState guildBank;
+    void openGuildBank(uint64_t npc, uint32_t nowMs);
+    void queryGuildBankTab(uint8_t tab, uint32_t nowMs);
+    void depositGuildBankItem(const InvItem& item, uint8_t slot, uint32_t nowMs);
+    void withdrawGuildBankItem(uint8_t slot, uint32_t nowMs);
+    bool depositGuildBankMoney(uint32_t amount, uint32_t nowMs);
+    bool withdrawGuildBankMoney(uint32_t amount, uint32_t nowMs);
+    void closeGuildBank() { guildBank = GuildBankState(); }
     // ---- flight masters (UI stage 6)
     TaxiWindow taxi;
     TaxiTable taxiTable;                                 // taxi.txt (names, positions, paths)

@@ -11,6 +11,8 @@ bool gameUiTakeGpuTest() { const bool r = g_gpuTestAsk; g_gpuTestAsk = false; re
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <errno.h>
+#include <stdlib.h>
 
 #include <algorithm>
 
@@ -30,6 +32,17 @@ bool lootableOrNpc(const w3n::WorldObject& o) {
     if (o.type != w3n::ObjType::Unit) return false;
     if (o.dead()) return (o.field(w3n::UF::UNIT_DYNAMIC_FLAGS) & 1) != 0;
     return o.field(w3n::UF::UNIT_NPC_FLAGS) != 0;
+}
+
+bool parseCopperAmount(const std::string& text, uint32_t& amount) {
+    if (text.empty()) return false;
+    for (unsigned char c : text) if (c < '0' || c > '9') return false;
+    errno = 0;
+    char* end = nullptr;
+    const unsigned long long parsed = strtoull(text.c_str(), &end, 10);
+    if (errno || !end || *end || !parsed || parsed > UINT32_MAX) return false;
+    amount = static_cast<uint32_t>(parsed);
+    return true;
 }
 
 const char* kPhrasesEn[] = {"Hello!", "Thanks!", "Need help?", "Ready.", "Wait a moment.", "Follow me.", "Good game!", "Bye!"};
@@ -67,7 +80,9 @@ void GameUi::reset() {
     lfgRoles_ = 8;
     press_ = Press();
     drag_ = Drag();
-    bankSel_ = -1; bankMode_ = 0; taxiSel_ = -1; mailSel_ = -1; mailView_ = 0;
+    bankSel_ = -1; bankMode_ = 0; guildBankMode_ = 0; guildBankSel_ = guildBankBagSel_ = -1;
+    guildBankPage_ = 0; guildBankBagGuid_ = 0;
+    taxiSel_ = -1; mailSel_ = -1; mailView_ = 0;
     mailTo_.clear(); mailSubject_.clear(); mailBody_.clear(); mailMoney_ = 0; mailItem_ = -1;
     auctionMode_ = 0; auctionSel_ = -1; auctionSellItem_ = -1; auctionQuery_.clear(); auctionBid_ = auctionBuyout_ = 0;
     tradeSel_ = -1;
@@ -93,6 +108,7 @@ GameUi::Panel GameUi::panel(const w3n::GameSession& g) const {
     if (g.vendor.open) return Panel::Vendor;
     if (g.trainer.open) return Panel::Trainer;
     if (g.binderConfirm) return Panel::Binder;
+    if (g.guildBank.open) return Panel::GuildBank;
     if (g.bank.open) return Panel::Bank;
     if (g.taxi.open) return Panel::Taxi;
     if (g.stable.open) return Panel::Stable;
@@ -526,6 +542,7 @@ void GameUi::cancelAction(w3n::GameSession& g, const Input& in) {
     if (p == Panel::Vendor) { g.closeVendor(); return; }
     if (p == Panel::Trainer) { g.closeTrainer(); return; }
     if (p == Panel::Binder) { g.binderConfirm = 0; return; }
+    if (p == Panel::GuildBank) { g.closeGuildBank(); return; }
     if (p == Panel::Bank) { g.closeBank(); return; }
     if (p == Panel::Taxi) { g.closeTaxi(); return; }
     if (p == Panel::Mail) { if (mailView_) mailView_ = 0; else g.closeMail(); return; }
@@ -795,7 +812,7 @@ void GameUi::soundEvents(w3n::GameSession& g, const Input& in, Output& out) {
     auto panelSound = [](Panel q, bool open) -> const char* {
         switch (q) {
             case Panel::Vendor: case Panel::Gossip: case Panel::Quest: case Panel::Trainer: case Panel::Binder:
-            case Panel::Bank: case Panel::Taxi: case Panel::Mail: case Panel::Trade:
+            case Panel::Bank: case Panel::GuildBank: case Panel::Taxi: case Panel::Mail: case Panel::Trade:
                 return open ? "npcopen" : "npcclose";
             case Panel::Auction: return open ? "auctionopen" : "auctionclose";
             case Panel::Menu: case Panel::Settings: return open ? "open" : "close";
@@ -841,10 +858,13 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         if (key != questKey_) { questKey_ = key; questScroll_ = 0; rewardPick_ = -1; dirty_ = true; }
     }
     {   // stage-6 windows start fresh for every NPC / object
-        uint64_t w = g.bank.open ? g.bank.npc : g.taxi.open ? g.taxi.npc : g.mail.open ? g.mail.box : g.auction.open ? g.auction.npc : 0;
+        uint64_t w = g.guildBank.npc ? g.guildBank.npc : g.bank.open ? g.bank.npc :
+                     g.taxi.open ? g.taxi.npc : g.mail.open ? g.mail.box : g.auction.open ? g.auction.npc : 0;
         if (w != windowNpc_) {
             windowNpc_ = w;
-            bankSel_ = -1; bankMode_ = 0; taxiSel_ = -1; mailSel_ = -1; mailView_ = 0; auctionMode_ = 0; auctionSel_ = -1;
+            bankSel_ = -1; bankMode_ = 0; guildBankMode_ = 0; guildBankSel_ = guildBankBagSel_ = -1;
+            guildBankPage_ = 0; guildBankBagGuid_ = 0;
+            taxiSel_ = -1; mailSel_ = -1; mailView_ = 0; auctionMode_ = 0; auctionSel_ = -1;
             auctionSellItem_ = -1; page_ = 0;
             if (g.auction.open) g.listOwnAuctions(in.nowMs);
             dirty_ = true;
@@ -1604,6 +1624,69 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             g.buyBankSlot(now);
             break;
         case Act::BankClose: g.closeBank(); break;
+        case Act::GuildBankOpen: g.openGuildBank(g.bank.npc, now); break;
+        case Act::GuildBankTab:
+            if (arg >= 0 && arg < w3n::kGuildBankTabCount) {
+                g.queryGuildBankTab(static_cast<uint8_t>(arg), now);
+                guildBankSel_ = -1;
+                guildBankPage_ = 0;
+            }
+            break;
+        case Act::GuildBankSlotPick: guildBankSel_ = arg; break;
+        case Act::GuildBankBagPick: {
+            std::vector<w3n::InvItem> items = sellable(g);
+            guildBankBagSel_ = arg;
+            guildBankBagGuid_ = arg >= 0 && arg < (int)items.size() ? items[arg].guid : 0;
+            break;
+        }
+        case Act::GuildBankMode:
+            guildBankMode_ = arg == 1 ? 1 : 0;
+            guildBankPage_ = 0;
+            guildBankSel_ = guildBankBagSel_ = -1;
+            guildBankBagGuid_ = 0;
+            break;
+        case Act::GuildBankDeposit: {
+            std::vector<w3n::InvItem> items = sellable(g);
+            const auto selected = std::find_if(items.begin(), items.end(), [&](const w3n::InvItem& item) {
+                return guildBankBagGuid_ && item.guid == guildBankBagGuid_;
+            });
+            if (selected == items.end()) break;
+            for (uint8_t slot = 0; slot < w3n::kGuildBankSlotCount; ++slot) {
+                if (!g.guildBank.slots[slot].entry) {
+                    g.depositGuildBankItem(*selected, slot, now);
+                    break;
+                }
+            }
+            break;
+        }
+        case Act::GuildBankWithdraw:
+            if (guildBankSel_ >= 0 && guildBankSel_ < w3n::kGuildBankSlotCount)
+                g.withdrawGuildBankItem(static_cast<uint8_t>(guildBankSel_), now);
+            break;
+        case Act::GuildBankDepositMoney:
+        case Act::GuildBankWithdrawMoney: {
+            const bool deposit = act == Act::GuildBankDepositMoney;
+            askText(in, deposit ? tr("Copper to deposit", "Медь для вклада") : tr("Copper to withdraw", "Медь для снятия"),
+                    "", true, [deposit](w3n::GameSession& gg, uint32_t n, const std::string& value) {
+                        uint32_t amount = 0;
+                        if (!parseCopperAmount(value, amount)) {
+                            gg.addLocal("Enter a positive copper amount using digits only.", n);
+                            return;
+                        }
+                        if (deposit) {
+                            if (!gg.depositGuildBankMoney(amount, n)) gg.addLocal("Not enough money to deposit that amount.", n);
+                        } else if (!gg.withdrawGuildBankMoney(amount, n)) {
+                            gg.addLocal("That amount exceeds the available guild funds or your known withdrawal limit.", n);
+                        }
+                    }, 10);
+            break;
+        }
+        case Act::GuildBankPage:
+            guildBankPage_ = std::max(0, guildBankPage_ + arg);
+            guildBankSel_ = -1;
+            guildBankBagSel_ = -1;
+            break;
+        case Act::GuildBankClose: g.closeGuildBank(); break;
         // ---- flight master (UI stage 6)
         case Act::TaxiPick: taxiSel_ = arg; break;
         case Act::TaxiFly: if (taxiSel_ > 0) g.flyTo((uint32_t)taxiSel_, now); break;
