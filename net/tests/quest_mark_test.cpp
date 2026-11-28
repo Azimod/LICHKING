@@ -81,23 +81,41 @@ int main() {
         assert((verb && std::strcmp(verb, "Quest") == 0) == expected[status].questVerb);
     }
 
-    uint32_t statusQueries = 0;
+    uint32_t statusQueries = 0, poiQueries = 0;
     game.tap = [&](uint32_t, int direction, uint16_t op, const Bytes&) {
         if (direction == 1 && op == 0x182) ++statusQueries;
+        if (direction == 1 && op == QuestPoiWire::CMSG_QUEST_POI_QUERY) ++poiQueries;
     };
     game.update(2000);
     assert(statusQueries == 1);
+    assert(game.stats.questLogSnapshots == 1);
+    assert(game.stats.questStatusScans == 1);
+    game.update(2001);
+    assert(statusQueries == 1);
+    assert(game.stats.questLogSnapshots == 1);
+    assert(game.stats.questStatusScans == 1);
 
     game.questDialog.kind = QuestDialog::Kind::Details;
     game.questDialog.npc = npcGuid;
     game.questDialog.quest = 7;
     game.acceptQuest(2100);
     assert(game.questGiverStatus(npcGuid) == 0);
+    WorldObject* player = game.objects.find(me);
+    assert(player);
+    player->fields.resize(UF::PLAYER_QUEST_LOG_1_1 + 1);
+    player->fields[UF::PLAYER_QUEST_LOG_1_1] = 7;
     game.update(2100);
+    assert(game.stats.questLogSnapshots == 2);
+    assert(poiQueries == 1);
+    game.update(2101);
+    assert(game.stats.questLogSnapshots == 2);
+    assert(poiQueries == 1);
     game.update(6999);
     assert(statusQueries == 1);
+    assert(game.stats.questStatusScans == 1);
     game.update(7000);
     assert(statusQueries == 2);
+    assert(game.stats.questStatusScans == 2);
 
     Writer kill;
     kill.u32(7); kill.u32(6); kill.u32(1); kill.u32(2); kill.u64(0);
@@ -155,6 +173,7 @@ int main() {
     assert(game.questGiverStatus(npcGuid) == 0);
 
     create(me, 4, true, 0, {{UF::UNIT_HEALTH, 100}, {UF::UNIT_MAXHEALTH, 100},
+                            {UF::PLAYER_QUEST_LOG_1_1, 7},
                             {UF::UNIT_FACTIONTEMPLATE, 1}});
     game.objects.setSelf(me);
     create(npcGuid, 3, false, 5, {{UF::UNIT_HEALTH, 100}, {UF::UNIT_MAXHEALTH, 100},

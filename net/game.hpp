@@ -642,6 +642,7 @@ public:
     struct Stats {
         uint32_t teleports = 0, newWorlds = 0, speedChanges = 0, roots = 0, queries = 0, packetsOut = 0, flagAcks = 0, areaTriggers = 0;
         uint32_t addonMessages = 0;   // 6.99: SMSG_MESSAGECHAT in LANG_ADDON (not shown)
+        uint32_t questStatusScans = 0, questLogSnapshots = 0;
     } stats;
 
     // Packet tap (both directions) for recording sessions: dir 0 = server->client, 1 = client->server.
@@ -1249,6 +1250,8 @@ private:
     uint32_t questLogHash_ = 0, questLevel_ = 0, statusRefreshMs_ = 0;
     bool statusRefreshPending_ = false, statusRefreshIssued_ = false;
     uint32_t statusRefreshIssuedMs_ = 0;
+    bool statusScanPending_ = true, statusScanPositionValid_ = false;
+    float statusScanX_ = 0, statusScanY_ = 0;
     // SMSG_QUESTUPDATE_ADD_ITEM comes before the item itself: the "x/y" line waits until the bags show it
     struct PendingItemLine { uint32_t item = 0, ms = 0, before = 0, need = 0; };
     std::vector<PendingItemLine> pendingItemLines_;

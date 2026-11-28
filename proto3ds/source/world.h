@@ -358,7 +358,7 @@ struct StreamStats {
     // what did not fit: allocations that failed (cumulative), the last one's size and the linear memory free then
     u32 oomStaging = 0, oomModel = 0, oomCreature = 0, oomWater = 0, oomUpload = 0;
     u32 oomLastSize = 0, oomLastFree = 0;
-    u32 texVramMiss = 0;                // textures that went to linear memory because VRAM was full
+    u32 texVramMiss = 0;                // textures kept in linear memory because the VRAM reserve was unavailable
     uint64_t texVramMissBytes = 0;
     uint32_t texEvicted = 0;          // 6.28: textures moved from VRAM to linear memory for a render target (3D / wide)
     uint32_t texPromoted = 0;         // 6.50: textures moved back from linear memory to VRAM once there was room

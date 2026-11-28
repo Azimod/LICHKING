@@ -419,13 +419,20 @@ simulation. Hardware numbers are still required for M8.
 First real New 3DS run (sample pack, `.3dsx`, 124 MB mode, 43 s in the world): **44 FPS average**
 (29–60), 12 units drawn, ~520 draws / 68k triangles, 15 hitches over 50 ms. The hitches are
 `prepare`/texture spikes of 150–170 ms that also appear in the *online* baseline log from the same
-area: the client's VRAM is at its limit (`vram_free` 16 KB, `vram_tex` 2.7 MB, `vram_targets` 1.4 MB)
-and every new model/texture forces eviction. The world core is not the cause: the same log shows the
+area: the client's VRAM is at its limit (`vram_free` 16 KB, `vram_tex` 2.7 MB, `vram_targets` 1.4 MB).
+Streaming uploads then fall back to linear memory, while target-mode changes can evict far textures
+synchronously. The world core is not the cause: the same log shows the
 offline step at well under a millisecond (the `offline:` lines below confirm it on the next build).
 Practical mitigations for smoother play: the 178 MB CIA mode instead of the 124 MB `.3dsx`, lower
 draw distance / doodads / effects, and (for the demo data) fewer simultaneous creatures. Movement
 packets are now sent only while a unit actually moves (one stop packet when it stops), and party
 stats only when a value changes, which removes per-tick spline/path churn from the client.
+
+The VRAM allocator now keeps a 256 KB reserve after texture and render-target allocations. Textures
+that would consume that reserve stay in linear memory; the performance log records their count and
+bytes (`tex_vram_miss`) and warns as the largest free VRAM block approaches 256 KB. This is a safety
+margin, not a measured FPS improvement; target-mode changes may still evict far textures to make
+room for their render targets.
 
 A 64 KB local array in the model loader was the one hard fault found during bring-up: the CIA build
 gives the main thread a stack too small for it, so pressing *Offline* jumped to address 0. It is now a

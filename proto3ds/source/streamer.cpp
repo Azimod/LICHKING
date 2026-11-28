@@ -1398,7 +1398,7 @@ bool tryUpload(GpuTex* t) {
     bool ok = vram;
     if (!ok) { p.onVram = false; ok = C3D_TexInitWithParams(&tex, NULL, p); }
     if (!ok) { noteOom(g_stats.oomUpload, th.dataSize); return false; }
-    if (!vram) { ++g_stats.texVramMiss; g_stats.texVramMissBytes += th.dataSize; }   // VRAM full: slower sampling from FCRAM
+    if (!vram) { ++g_stats.texVramMiss; g_stats.texVramMissBytes += th.dataSize; }   // reserve unavailable: slower sampling from FCRAM
     t->tex = tex;
     t->vram = vram;
     const uint8_t* data = t->staging + W3D_TEX_DATA_OFFSET;

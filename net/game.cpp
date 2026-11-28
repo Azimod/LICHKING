@@ -196,6 +196,9 @@ void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
     questLogHash_ = questLevel_ = statusRefreshMs_ = 0;
     statusRefreshPending_ = statusRefreshIssued_ = false;
     statusRefreshIssuedMs_ = 0;
+    statusScanPending_ = true;
+    statusScanPositionValid_ = false;
+    statusScanX_ = statusScanY_ = 0;
     pendingItemLines_.clear();
     pendingSells_.clear();
     pendingRepair_ = PendingRepair();
@@ -423,6 +426,10 @@ float GameSession::gameHour(uint32_t nowMs) const {
 bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
     if (tap) tap(nowMs, 0, op, data);
     if (objects.handle(op, data, nowMs)) {
+        if (op == ObjOp::SMSG_UPDATE_OBJECT || op == ObjOp::SMSG_COMPRESSED_UPDATE_OBJECT ||
+            op == ObjOp::SMSG_DESTROY_OBJECT || op == ObjOp::SMSG_MONSTER_MOVE ||
+            op == ObjOp::SMSG_MONSTER_MOVE_TRANSPORT || op == ObjOp::SMSG_COMPRESSED_MOVES)
+            statusScanPending_ = true;
         if (!self_ && !wc_)   // replays: take our GUID from the object the server flagged as SELF
             if (const WorldObject* me = selfObject()) { self_ = me->guid; objects.setSelf(self_); }
         return true;
@@ -648,6 +655,8 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             if (r.bad) return true;
             questStatus_.clear();
             statusAskedMs_.clear();
+            statusScanPending_ = true;
+            statusScanPositionValid_ = false;
             const bool byTransport = transferTransportEntry_ != 0;
             // The server has confirmed a passenger transfer. Keep that already-known ship even if the destination
             // map does not immediately re-announce it; discard the rest of the old world's objects as usual.

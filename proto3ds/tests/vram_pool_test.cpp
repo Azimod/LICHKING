@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "mem_pool.h"
+#include "../source/vram_guard.hpp"
 
 static int bad = 0;
 static void check(bool ok, const char* what) { if (!ok) { std::printf("FAIL %s\n", what); ++bad; } }
@@ -36,7 +37,7 @@ struct Vram {   // vram.cpp without the address map
 };
 
 int main() {
-    const u32 kKeep = 16 * 1024;
+    const u32 kKeep = kVramKeep;
     // 1. the fault: textures of 128 KB until nothing fits, then the rest in small pieces to the last byte, then one more allocation
     {
         Vram v;

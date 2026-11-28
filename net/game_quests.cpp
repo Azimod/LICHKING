@@ -45,6 +45,7 @@ enum : uint16_t {
 };
 constexpr uint32_t kNpcQuestGiver = 0x2;
 constexpr float kStatusRange = 60.0f;          // ask quest givers this close for their mark
+constexpr float kStatusScanMoveThreshold = 5.0f;
 constexpr uint32_t kStatusPerUpdate = 4, kQuestQueriesPerUpdate = 4;
 constexpr uint32_t kStatusRefreshMs = 60000;
 constexpr uint32_t kStatusRefreshThrottleMs = 5000;  // coalesce rapid objective updates into one nearby-NPC refresh
@@ -121,6 +122,7 @@ bool questMarkGrey(uint32_t st) {
 void GameSession::invalidateQuestStatuses() {
     questStatus_.clear();
     statusRefreshPending_ = true;
+    statusScanPending_ = true;
 }
 
 uint32_t GameSession::questGiverStatus(uint64_t guid) const {
@@ -314,14 +316,23 @@ void GameSession::closeQuestDialog(uint32_t nowMs) {
 void GameSession::updateQuests(uint32_t nowMs) {
     const WorldObject* me = selfObject();
     const MovementInfo& m = mover.info();
-    // a changed quest log or level changes the marks: ask again
-    std::vector<QuestLogEntry> log = questLog();
     uint32_t h = 2166136261u;
-    for (const QuestLogEntry& e : log) h = (h ^ e.id ^ ((uint32_t)e.complete << 31) ^ ((uint32_t)e.failed << 30)) * 16777619u;
+    if (me) {
+        for (int s = 0; s < kQuestLogSize; ++s) {
+            const uint16_t base = (uint16_t)(UF::PLAYER_QUEST_LOG_1_1 + 5 * s);
+            const uint32_t id = me->field(base);
+            if (!id) continue;
+            const uint32_t state = me->field(base + 1);
+            h = (h ^ id ^ ((state & 1u) << 31) ^ ((state & 2u) << 29)) * 16777619u;
+        }
+    }
     uint32_t lvl = me ? me->level() : 0;
-    const bool logChanged = h != questLogHash_ || lvl != questLevel_;
-    if (logChanged || nowMs - statusRefreshMs_ > kStatusRefreshMs) {
-        if (me && (h != questLogHash_) && questLogSeen_) {   // accepted / dropped quests
+    const bool questLogChanged = h != questLogHash_ || (me && !questLogSeen_);
+    const bool logChanged = questLogChanged || lvl != questLevel_;
+    if (questLogChanged) {
+        ++stats.questLogSnapshots;
+        std::vector<QuestLogEntry> log = questLog();
+        if (me && questLogSeen_) {   // accepted / dropped quests
             for (const QuestLogEntry& e : log)
                 if (!questLogIds_.count(e.id)) {
                     ++questsAccepted;
@@ -334,11 +345,26 @@ void GameSession::updateQuests(uint32_t nowMs) {
             for (const QuestLogEntry& e : log) questLogIds_.insert(e.id);
             questLogSeen_ = true;
         }
+        std::vector<uint32_t> activeQuestIds;
+        activeQuestIds.reserve(log.size());
+        for (const QuestLogEntry& e : log) activeQuestIds.push_back(e.id);
+        QuestPoiQuery poiQuery = makeQuestPoiQuery(activeQuestIds, questPoiQueryIds_);
+        questPoiQueryIds_ = std::move(poiQuery.questIds);
+        if (poiQuery.changed) {
+            questPoiQuests_.clear();
+            if (!poiQuery.payload.empty()) send(QuestPoiWire::CMSG_QUEST_POI_QUERY, poiQuery.payload, nowMs);
+        }
+        for (const QuestLogEntry& e : log) questInfo(e.id);   // titles and objectives for the log
         questLogHash_ = h;
+    }
+    if (logChanged || nowMs - statusRefreshMs_ > kStatusRefreshMs) {
         questLevel_ = lvl;
         statusRefreshMs_ = nowMs ? nowMs : 1;
         if (logChanged) invalidateQuestStatuses();
-        else statusAskedMs_.clear();
+        else {
+            statusAskedMs_.clear();
+            statusScanPending_ = true;
+        }
     }
     if (statusRefreshPending_ &&
         (!statusRefreshIssued_ || nowMs - statusRefreshIssuedMs_ >= kStatusRefreshThrottleMs)) {
@@ -346,34 +372,37 @@ void GameSession::updateQuests(uint32_t nowMs) {
         statusRefreshPending_ = false;
         statusRefreshIssued_ = true;
         statusRefreshIssuedMs_ = nowMs;
+        statusScanPending_ = true;
     }
-    std::vector<uint32_t> activeQuestIds;
-    activeQuestIds.reserve(log.size());
-    for (const QuestLogEntry& e : log) activeQuestIds.push_back(e.id);
-    QuestPoiQuery poiQuery = makeQuestPoiQuery(activeQuestIds, questPoiQueryIds_);
-    questPoiQueryIds_ = std::move(poiQuery.questIds);
-    if (poiQuery.changed) {
-        questPoiQuests_.clear();
-        if (!poiQuery.payload.empty()) send(QuestPoiWire::CMSG_QUEST_POI_QUERY, poiQuery.payload, nowMs);
-    }
-    for (const QuestLogEntry& e : log) questInfo(e.id);   // titles and objectives for the log
     // quest giver marks of the NPCs around us
-    uint32_t sent = 0;
-    for (auto& [g, o] : objects.all()) {
-        if (sent >= kStatusPerUpdate) break;
-        const bool giver = o.type == ObjType::Unit ? (o.field(UF::UNIT_NPC_FLAGS) & kNpcQuestGiver) && !o.dead()
-                         : o.type == ObjType::GameObject && o.goType() == 2;   // quest giver objects
-        if (!giver || !o.hasPos) continue;
-        if (statusAskedMs_.count(g)) continue;
-        float p[3];
-        o.positionAt(nowMs, p);
-        float dx = p[0] - m.x, dy = p[1] - m.y;
-        if (dx * dx + dy * dy > kStatusRange * kStatusRange) continue;
-        statusAskedMs_[g] = nowMs ? nowMs : 1;
-        Writer w;
-        w.u64(g);
-        send(CMSG_QUESTGIVER_STATUS_QUERY, w.b, nowMs);
-        ++sent;
+    const float movedX = m.x - statusScanX_, movedY = m.y - statusScanY_;
+    if (!statusScanPositionValid_ ||
+        movedX * movedX + movedY * movedY >= kStatusScanMoveThreshold * kStatusScanMoveThreshold)
+        statusScanPending_ = true;
+    if (statusScanPending_ && !statusRefreshPending_) {
+        ++stats.questStatusScans;
+        statusScanPending_ = false;
+        statusScanPositionValid_ = true;
+        statusScanX_ = m.x;
+        statusScanY_ = m.y;
+        uint32_t sent = 0;
+        for (auto& [g, o] : objects.all()) {
+            if (sent >= kStatusPerUpdate) break;
+            const bool giver = o.type == ObjType::Unit ? (o.field(UF::UNIT_NPC_FLAGS) & kNpcQuestGiver) && !o.dead()
+                             : o.type == ObjType::GameObject && o.goType() == 2;   // quest giver objects
+            if (!giver || !o.hasPos) continue;
+            if (statusAskedMs_.count(g)) continue;
+            float p[3];
+            o.positionAt(nowMs, p);
+            float dx = p[0] - m.x, dy = p[1] - m.y;
+            if (dx * dx + dy * dy > kStatusRange * kStatusRange) continue;
+            statusAskedMs_[g] = nowMs ? nowMs : 1;
+            Writer w;
+            w.u64(g);
+            send(CMSG_QUESTGIVER_STATUS_QUERY, w.b, nowMs);
+            ++sent;
+        }
+        if (sent == kStatusPerUpdate) statusScanPending_ = true;
     }
     // quest data
     uint32_t asked = 0;
