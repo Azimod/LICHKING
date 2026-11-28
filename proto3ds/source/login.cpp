@@ -390,10 +390,10 @@ void LoginFlow::leaveOffline() {
 }
 
 void LoginFlow::loadDataTables() {
-    auto load = [](auto& table, const char* name) {
+    auto load = [](auto& table, const char* name) -> bool {
         char path[128];
         snprintf(path, sizeof path, "sdmc:/3ds/w3dproto/%s", name);
-        if (!table.load(path)) table.load(name);
+        return table.load(path) || table.load(name);
     };
     load(game_.spellNames, "spells.txt");   // optional, from w3dconv
     if (!game_.factions.loaded()) load(game_.factions, "factions.txt");
