@@ -340,6 +340,33 @@ int main() {
         assert(sentOpcode == 0x15F && release.u64() == 0xF130000045000105ull && release.left() == 0);
     }
 
+    Writer questLoot;
+    questLoot.u64(0xF130000045000106ull);
+    questLoot.u8(1);
+    questLoot.u32(75);
+    questLoot.u8(1);
+    questLoot.u8(4); questLoot.u32(1111); questLoot.u32(1); questLoot.u32(781); questLoot.u32(0);
+    questLoot.u32(0); questLoot.u8(0);
+    questLoot.u8(1);
+    questLoot.u8(5); questLoot.u32(2222); questLoot.u32(3); questLoot.u32(782); questLoot.u32(0);
+    questLoot.u32(0); questLoot.u8(0);
+    assert(game.handle(0x160, questLoot.b, 2550));
+    assert(game.lootWindow.open && game.lootWindow.money == 75 && game.lootWindow.items.size() == 2);
+    assert(game.lootWindow.items[0].itemId == 1111 && game.lootWindow.items[1].itemId == 2222 &&
+           game.lootWindow.items[1].count == 3);
+
+    Writer truncatedQuestLoot;
+    truncatedQuestLoot.u64(0xF130000045000107ull);
+    truncatedQuestLoot.u8(1);
+    truncatedQuestLoot.u32(90);
+    truncatedQuestLoot.u8(1);
+    truncatedQuestLoot.u8(6); truncatedQuestLoot.u32(3333); truncatedQuestLoot.u32(2);
+    truncatedQuestLoot.u32(783); truncatedQuestLoot.u32(0); truncatedQuestLoot.u32(0); truncatedQuestLoot.u8(0);
+    truncatedQuestLoot.u8(1);
+    assert(game.handle(0x160, truncatedQuestLoot.b, 2600));
+    assert(game.lootWindow.open && game.lootWindow.money == 90 && game.lootWindow.items.size() == 1 &&
+           game.lootWindow.items[0].itemId == 3333 && game.lootWindow.items[0].count == 2);
+
     WorldObject deadUnit;
     deadUnit.type = ObjType::Unit;
     deadUnit.fields.resize(UF::UNIT_DYNAMIC_FLAGS + 1);

@@ -18,7 +18,7 @@ enum : uint16_t {
     SMSG_GUILD_DECLINE = 0x086, CMSG_GUILD_ROSTER = 0x089, SMSG_GUILD_ROSTER = 0x08A, CMSG_GUILD_LEAVE = 0x08D,
     SMSG_GUILD_EVENT = 0x092, SMSG_GUILD_COMMAND_RESULT = 0x093,
 };
-constexpr uint16_t kPlayerGuildId = 191;   // PLAYER_GUILDID (vMaNGOS UpdateFields_1_12_1.h)
+constexpr uint16_t kPlayerGuildId = UF::PLAYER_GUILDID;
 
 const char* friendResultText(uint8_t r) {
     switch (r) {

@@ -667,8 +667,8 @@ public:
     // Next unit to target from (x, y, z) looking along yaw, within 'range': creatures without NPC flags first, then
     // NPCs, players, the dead; ahead before behind, then by angle and distance; after 'current' when cycling.
     uint64_t pickTarget(const float pos[3], float yaw, float range, uint64_t current, uint32_t nowMs) const;
-    // Soft targets for the controller scheme (stage 5.11, like WoW: Forever): without factions yet a living
-    // creature without NPC flags counts as an enemy. softEnemy: the best one inside the cone 'halfAngle' either side
+    // Soft targets for the controller scheme (stage 5.11, like WoW: Forever): an unknown NPC with service flags is
+    // treated as hostile until its faction template is known. softEnemy: the best one inside the cone 'halfAngle' either side
     // of yaw (mostly ahead, then near). softInteract: what the interact button would use right now - a lootable
     // corpse (5 yd) or an NPC with functions (5.5 yd; a ghost only sees spirit healers); verb "Loot" / "Talk".
     bool enemyLike(const WorldObject& o) const;
@@ -1014,10 +1014,11 @@ public:
     uint32_t partyLists = 0, partyStats = 0;
 
     // ---- factions and reputation (stage 5.12)
-    FactionTable factions;                            // factions.txt (empty: guesses - NPCs with functions friendly)
+    FactionTable factions;                            // factions.txt (unknown NPC service templates fail closed)
     ReputationState rep;                              // our reputation list from the server
     Rank reactionTo(const WorldObject& o) const;      // how we see the unit (WorldObject::GetReactionTo, us -> it)
     Rank reactionOf(const WorldObject& o) const;      // how it sees us (GetFactionReactionTo, it -> us)
+    bool hostileToPlayer(const WorldObject& o) const; // hostility, distinct from reputation rank
     Rank shownReaction(const WorldObject& o) const;   // name colour: the worse of the two
     bool canAttack(const WorldObject& o) const;       // IsValidAttackTarget for us (players: PvP flag needed)
     Rank standing(const FactionInfo& f, int32_t* value = nullptr) const;   // our rank (and standing) with a faction

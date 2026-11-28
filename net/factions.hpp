@@ -1,12 +1,10 @@
-// factions.hpp — faction reactions of vanilla 1.12.1 (stage 5.12): who is hostile, neutral or friendly.
+// factions.hpp — WotLK 3.3.5a faction reactions (stage 5.12): who is hostile, neutral or friendly.
 //
 // Data: factions.txt next to the pack, written by w3dconv from the client's FactionTemplate.dbc and Faction.dbc
 // (tab separated; "T" lines = templates, "F" lines = factions with a reputation entry):
 //   T id faction flags ourMask friendlyMask hostileMask enemy1..4 friend1..4
 //   F id reputationIndex raceMask1..4 classMask1..4 base1..4 flags1..4 name
-// The rules are vMaNGOS' (FactionTemplateEntry::IsFriendlyTo / IsHostileTo, WorldObject::GetReactionTo /
-// GetFactionReactionTo / IsValidAttackTarget, ReputationMgr::ReputationToRank), which follow the client's
-// Unit::UnitReaction / CanAttack. The player's standings come from SMSG_INITIALIZE_FACTIONS and friends.
+// Template and reputation data comes from the WotLK DBCs; live standings and flags come from the server.
 #pragma once
 #include <array>
 #include <cstdint>

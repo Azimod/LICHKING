@@ -716,17 +716,28 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             }
             uint32_t gold = r.u32();
             uint8_t n = r.u8();
+            constexpr size_t kLootItemWireSize = 22;
             lastLoot.clear();
-            for (uint8_t i = 0; i < n && !r.bad; ++i) {
-                LootSlot s;
-                s.slot = r.u8();
-                s.itemId = r.u32();
-                s.count = r.u32();
-                r.u32();   // display id
-                r.u32();   // random suffix
-                (void)r.u32();   // random property id (signed on the wire)
-                uint8_t slotType = r.u8();
-                if (!r.bad && slotType == 0) lastLoot.push_back(s);   // 0 = allowed to loot
+            auto readLootItemList = [&](uint8_t count) {
+                for (uint8_t i = 0; i < count && !r.bad; ++i) {
+                    LootSlot s;
+                    s.slot = r.u8();
+                    s.itemId = r.u32();
+                    s.count = r.u32();
+                    r.u32();   // display id
+                    r.u32();   // random suffix
+                    (void)r.u32();   // random property id (signed on the wire)
+                    uint8_t slotType = r.u8();
+                    if (!r.bad && slotType == 0) lastLoot.push_back(s);   // 0 = allowed to loot
+                }
+            };
+            readLootItemList(n);
+            if (r.bad) return true;
+            if (r.left() > 0) {
+                const uint8_t questItemCount = r.u8();
+                if (!r.bad && questItemCount <= r.left() / kLootItemWireSize) {
+                    readLootItemList(questItemCount);
+                }
             }
             if (r.bad) return true;
             lootGuid_ = g;

@@ -556,8 +556,8 @@ uint64_t GameSession::pickTarget(const float pos[3], float yaw, float range, uin
         float d = std::sqrt(dx * dx + dy * dy + dz * dz);
         if (d > range) continue;
         float a = std::fabs(std::remainder(std::atan2(dy, dx) - yaw, 6.2831853f));
-        // units we can attack first (stage 5.12: by faction; without factions.txt creatures without NPC functions),
-        // then NPCs (vendors, quest givers, guards), then players, then the dead; in front (90 degrees either side)
+        // units we can attack first (stage 5.12: by faction; unknown service NPCs fail closed), then other NPCs,
+        // then players, then the dead; in front (90 degrees either side)
         // before behind
         int group = o.dead() ? 6 : canAttack(o) ? 0 : o.type == ObjType::Player ? 4 : 2;
         group += a > 1.5708f ? 1 : 0;
@@ -676,9 +676,7 @@ uint32_t GameSession::visibleItem(const WorldObject& o, int slot) const {
 }
 
 bool GameSession::enemyLike(const WorldObject& o) const {
-    // stage 5.12: whatever we may attack (hostile and attackable neutral creatures, flagged enemy players); without
-    // factions.txt the guess of stage 5.11 (a creature without NPC functions)
-    if (!factions.loaded()) return o.type == ObjType::Unit && o.hasPos && !o.dead() && !o.field(UF::UNIT_NPC_FLAGS);
+    // Include hostile service NPCs too; missing faction data must not turn NPC flags into friendliness.
     return o.hasPos && canAttack(o);
 }
 

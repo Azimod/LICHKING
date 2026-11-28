@@ -231,7 +231,7 @@ class WorldTrade(WorldLife):
         self.send(0x188, b)
     def set_standing(self, idx, delta):
         self.standing[idx] += delta
-        self.send(0x124, struct.pack("<I", 1) + struct.pack("<Ii", idx, self.standing[idx]))
+        self.send(0x124, struct.pack("<fBI", 0.0, 1, 1) + struct.pack("<Ii", idx, self.standing[idx]))
 
     def tick(self):
         t = self.now()

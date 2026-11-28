@@ -1,15 +1,14 @@
 // game_factions.cpp — reactions and reputation of GameSession (stage 5.12).
 //
-// vMaNGOS (1.12.1) as the reference, which itself follows the client's Unit::UnitReaction / Unit::CanAttack:
-//   WorldObject::GetReactionTo (us -> unit), WorldObject::GetFactionReactionTo (unit -> us),
-//   WorldObject::IsValidAttackTarget + Unit::IsTargetableBy (can we attack it),
-//   ReputationMgr (standing = base for our race/class + the server's delta; at war -> hostile).
+// WotLK 3.3.5a faction templates and reputation rules:
+//   template hostility/friendship, standing = DBC base for our race/class + server delta,
+//   at-war hostility, and server-forced reactions.
 // Packets: WorldPackets::Misc::InitializeFactions (u32 count, {u8 flags, i32 standing}), SetFactionStanding
-// (u32 count, {u32 reputation index, i32 standing}), SetForcedReactions (u32 count, {u32 faction, u32 rank}),
-// FactionAtWarChange (u32 reputation index, u8 flags), SMSG_SET_FACTION_VISIBLE (u32 reputation index).
+// (f32 RAF, u8 showVisual, u32 count, {u32 reputation index, i32 standing}), SetForcedReactions
+// (u32 count, {u32 faction, u32 rank}), FactionAtWarChange (u32 reputation index, u8 flags).
 //
-// Without factions.txt the stage-5.11 guesses stay: NPCs with functions are friendly, other creatures neutral
-// and attackable, players by team (race).
+// Without a usable faction template, NPC functions are not evidence of friendliness:
+// unknown service NPCs fail closed as hostile, other creatures stay neutral.
 #include <algorithm>
 #include <cstdio>
 
@@ -28,7 +27,7 @@ enum : uint32_t { Spawning = 0x2, PlayerControlled = 0x8, NotAttackable1 = 0x80,
 }
 constexpr uint32_t kPlayerFlagContestedPvp = 0x100;
 
-// The server keeps standings within [-42000, 42999] (Reputation_Bottom / _Cap) around the base; anything else is noise.
+// The server sends reputation earned relative to the race/class base.
 int32_t clampStanding(uint32_t raw) {
     int64_t v = (int32_t)raw;
     return (int32_t)std::max<int64_t>(-90000, std::min<int64_t>(90000, v));
@@ -60,8 +59,10 @@ bool GameSession::atWarWith(const FactionInfo& f) const {
     const WorldObject* me = selfObject();
     uint32_t race = me ? raceOf(*me) : 0, cls = me ? classOf(*me) : 0;
     int idx = f.indexFor(bitOf(race), bitOf(cls));
-    if (idx >= 0) return (f.repFlags[idx] & FactionStateFlag::AtWar) != 0 || standing(f) <= Rank::Hostile;
-    return standing(f) <= Rank::Hostile;
+    if (idx < 0) return false;
+    const uint32_t flags = f.repFlags[idx];
+    return (flags & FactionStateFlag::AtWar) != 0 ||
+           (f.base[idx] <= -3001 && !(flags & FactionStateFlag::PeaceForced));
 }
 
 std::vector<GameSession::RepLine> GameSession::reputations() const {
@@ -88,9 +89,18 @@ std::vector<GameSession::RepLine> GameSession::reputations() const {
 namespace {
 // FactionTemplate vs FactionTemplate (GetFactionReactionTo's common part).
 Rank templateReaction(const FactionTemplate& self, const FactionTemplate& target) {
-    if (self.hostileTo(target)) return Rank::Hostile;
-    if (self.friendlyTo(target)) return Rank::Friendly;
-    if (target.friendlyTo(self)) return Rank::Friendly;
+    const uint32_t playerFriendMask = self.ourMask | self.friendlyMask;
+    bool hostile = (target.hostileMask & playerFriendMask) != 0 ||
+                   (self.hostileMask & target.ourMask) != 0 ||
+                   ((self.ourMask | target.ourMask) & FactionMask::Monster) != 0 ||
+                   self.hostileTo(target) || target.hostileTo(self);
+    const bool explicitFriend = (target.friendlyMask & playerFriendMask) != 0 ||
+                                self.friendlyTo(target) || target.friendlyTo(self);
+    if (hostile && explicitFriend) hostile = false;
+    if (hostile) return Rank::Hostile;
+    if (self.friendlyTo(target) || target.friendlyTo(self) ||
+        (target.friendlyMask & self.ourMask) != 0 || (target.ourMask & playerFriendMask) != 0)
+        return Rank::Friendly;
     return Rank::Neutral;
 }
 }  // namespace
@@ -103,7 +113,7 @@ static Rank guessReaction(const GameSession& g, const WorldObject& o) {
         bool sameTeam = !me || hordeRace(raceOf(*me)) == hordeRace(raceOf(o));
         return sameTeam ? Rank::Friendly : Rank::Hostile;
     }
-    return o.field(UF::UNIT_NPC_FLAGS) ? Rank::Friendly : Rank::Neutral;
+    return o.type == ObjType::Unit && o.field(UF::UNIT_NPC_FLAGS) ? Rank::Hostile : Rank::Neutral;
 }
 
 Rank GameSession::reactionOf(const WorldObject& o) const {
@@ -119,9 +129,8 @@ Rank GameSession::reactionOf(const WorldObject& o) const {
         if (forced != rep.forced.end()) return forced->second;
         if (const FactionInfo* f = factions.faction(theirs->faction))
             if (f->repIndex >= 0) {
-                Rank r = standing(*f);
-                if (atWarWith(*f)) r = minRank(Rank::Neutral, r);
-                return r;
+                const Rank r = standing(*f);
+                return atWarWith(*f) ? minRank(Rank::Neutral, r) : r;
             }
     }
     return templateReaction(*theirs, *ours);
@@ -139,9 +148,30 @@ Rank GameSession::reactionTo(const WorldObject& o) const {
         if (f->repIndex >= 0) {
             if ((theirs->flags & FactionTemplateFlag::AttackPvpActivePlayers) && (me->field(UF::PLAYER_FLAGS) & kPlayerFlagContestedPvp))
                 return Rank::Hostile;
-            return atWarWith(*f) ? Rank::Hostile : Rank::Friendly;
+            const Rank r = standing(*f);
+            return atWarWith(*f) ? minRank(Rank::Neutral, r) : r;
         }
     return templateReaction(*ours, *theirs);
+}
+
+bool GameSession::hostileToPlayer(const WorldObject& o) const {
+    if (o.self || o.guid == self_) return false;
+    const WorldObject* me = selfObject();
+    const FactionTemplate* theirs = factions.tmpl(o.field(UF::UNIT_FACTIONTEMPLATE));
+    const FactionTemplate* ours = me ? factions.tmpl(me->field(UF::UNIT_FACTIONTEMPLATE)) : nullptr;
+    if (!factions.loaded() || !theirs || !ours)
+        return (uint8_t)guessReaction(*this, o) <= (uint8_t)Rank::Hostile;
+
+    if (o.type == ObjType::Unit && !(o.field(UF::UNIT_FLAGS) & UnitFlag::PlayerControlled)) {
+        if ((theirs->flags & FactionTemplateFlag::AttackPvpActivePlayers) &&
+            (me->field(UF::PLAYER_FLAGS) & kPlayerFlagContestedPvp))
+            return true;
+        auto forced = rep.forced.find(theirs->faction);
+        if (forced != rep.forced.end()) return (uint8_t)forced->second <= (uint8_t)Rank::Hostile;
+        if (const FactionInfo* f = factions.faction(theirs->faction))
+            if (f->repIndex >= 0) return atWarWith(*f);
+    }
+    return templateReaction(*theirs, *ours) == Rank::Hostile;
 }
 
 Rank GameSession::shownReaction(const WorldObject& o) const {
@@ -158,8 +188,8 @@ bool GameSession::canAttack(const WorldObject& o) const {
     const Rank us = reactionTo(o), them = reactionOf(o);
     if ((uint8_t)us > (uint8_t)Rank::Neutral || (uint8_t)them > (uint8_t)Rank::Neutral) return false;
     const bool theyPlayer = o.type == ObjType::Player || (fl & UnitFlag::PlayerControlled);
-    if (us == Rank::Neutral && them == Rank::Neutral && !theyPlayer && factions.loaded()) {
-        // not every neutral creature can be attacked: one with a reputation needs us to be at war with it
+    if (!theyPlayer && factions.loaded()) {
+        // A faction with a standing is not attackable while its server/DBC at-war state is clear.
         if (const FactionTemplate* t = factions.tmpl(o.field(UF::UNIT_FACTIONTEMPLATE)))
             if (rep.forced.find(t->faction) == rep.forced.end())
                 if (const FactionInfo* f = factions.faction(t->faction))
@@ -185,6 +215,8 @@ bool GameSession::handleFactions(uint16_t op, const Bytes& data, uint32_t nowMs)
             return true;
         }
         case SMSG_SET_FACTION_STANDING: {
+            r.f32();  // RAF bonus (WotLK)
+            r.u8();   // show visual (WotLK)
             uint32_t n = r.u32();
             if (r.bad || n > 128 || n * 8 > r.left()) return true;
             for (uint32_t i = 0; i < n; ++i) {

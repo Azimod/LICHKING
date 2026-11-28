@@ -34,13 +34,14 @@ static void create(GameSession& s, uint64_t guid, uint8_t type, bool self, std::
 
 
 int main() {
+    static_assert(UF::PLAYER_GUILDID == 151);
     GameSession s;
     std::vector<std::pair<uint16_t, Bytes>> sent;
     s.tap = [&](uint32_t, int dir, uint16_t op, const Bytes& d) { if (dir == 1) sent.push_back({op, d}); };
     const uint64_t me = 0x77, other = 0x1234, npc = 0xF130000000000042ull;
     s.objects.setSelf(me);
     create(s, me, 4, true, {{UF::UNIT_HEALTH, 100}, {UF::UNIT_MAXHEALTH, 100}}, 100);
-    create(s, other, 4, false, {{UF::UNIT_HEALTH, 100}, {UF::UNIT_MAXHEALTH, 100}, {191, 77}}, 100);   // PLAYER_GUILDID
+    create(s, other, 4, false, {{UF::UNIT_HEALTH, 100}, {UF::UNIT_MAXHEALTH, 100}, {UF::PLAYER_GUILDID, 77}}, 100);
     create(s, npc, 3, false, {{UF::UNIT_HEALTH, 100}, {UF::UNIT_MAXHEALTH, 100}, {UF::OBJECT_ENTRY, 1234}}, 100);
 
     CHECK(s.unitSubtitle(*s.objects.find(me)).empty(), "no guild -> no line");

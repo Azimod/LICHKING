@@ -1,5 +1,5 @@
 // charsheet.hpp — what the character window (the top screen of the Equipment tab, UI stage 14) shows: the stats of the
-// player object (1.12.1 update fields, vMaNGOS UpdateFields_1_12_1.h) and the average item level of what is worn.
+// player object (WotLK 3.3.5a update fields) and the average item level of what is worn.
 // Header-only on purpose: the PC tests that link a fixed list of net sources keep building.
 #pragma once
 #include <math.h>
@@ -15,15 +15,15 @@ namespace w3n {
 
 namespace SF {   // update fields not in objects.hpp's UF (OBJECT_END 6 + the header's offsets)
 enum : uint16_t {
-    MINDAMAGE = 134, MAXDAMAGE = 135,
-    STAT0 = 150,                  // strength, agility, stamina, intellect, spirit: the total with auras and gear
-    RESISTANCE0 = 155,            // armor, then holy, fire, nature, frost, shadow, arcane
-    ATTACK_POWER = 165, ATTACK_POWER_MODS = 166,                // TWO_SHORT: + / -
-    RANGED_ATTACK_POWER = 168, RANGED_ATTACK_POWER_MODS = 169,
-    MINRANGEDDAMAGE = 171, MAXRANGEDDAMAGE = 172,
-    BLOCK = 1106, DODGE = 1107, PARRY = 1108, CRIT = 1109, RANGED_CRIT = 1110,   // floats (percent)
-    POSSTAT0 = 1177, NEGSTAT0 = 1182,                           // what gear / auras added to / took from each stat
-    MOD_DAMAGE_DONE_POS = 1201,                                 // 7 schools: physical, holy, fire, nature, frost, shadow, arcane
+    MINDAMAGE = 70, MAXDAMAGE = 71,
+    STAT0 = 84,                  // strength, agility, stamina, intellect, spirit: the total with auras and gear
+    POSSTAT0 = 89, NEGSTAT0 = 94,  // what gear / auras added to / took from each stat
+    RESISTANCE0 = 99,            // armor, then holy, fire, nature, frost, shadow, arcane
+    ATTACK_POWER = 123, ATTACK_POWER_MODS = 124,                // TWO_SHORT: + / -
+    RANGED_ATTACK_POWER = 126, RANGED_ATTACK_POWER_MODS = 127,
+    MINRANGEDDAMAGE = 129, MAXRANGEDDAMAGE = 130,
+    BLOCK = 1024, DODGE = 1025, PARRY = 1026, CRIT = 1029, RANGED_CRIT = 1030,   // floats (percent)
+    MOD_DAMAGE_DONE_POS = 1171,                                // 7 schools: physical, holy, fire, nature, frost, shadow, arcane
 };
 }  // namespace SF
 

@@ -239,7 +239,8 @@ const char* GameSession::useVerb(const WorldObject& o) const {
     if (o.dead()) return !ghost && (o.field(UF::UNIT_DYNAMIC_FLAGS) & 1) ? "Loot" : nullptr;
     uint32_t f = o.field(UF::UNIT_NPC_FLAGS);
     if (!f) return nullptr;
-    if (factions.loaded() && (uint8_t)reactionOf(o) <= (uint8_t)Rank::Hostile) return nullptr;
+    const bool spiritHealer = ghost && (f & kNpcSpiritHealer);
+    if (!spiritHealer && (hostileToPlayer(o) || (uint8_t)reactionOf(o) < (uint8_t)Rank::Neutral)) return nullptr;
     if (ghost) return (f & kNpcSpiritHealer) ? "Talk" : nullptr;
     uint32_t qs = questGiverStatus(o.guid);
     if (qs == QuestMark::Available || qs == QuestMark::RewardRep || qs == QuestMark::Reward2 || qs == QuestMark::RewardOld) return "Quest";
@@ -341,7 +342,8 @@ std::string GameSession::interact(uint64_t guid, const float pos[3], uint32_t no
     if (t->isUnitLike() && t->type == ObjType::Unit && t->field(UF::UNIT_NPC_FLAGS)) {
         if (d > kInteractRange) return "You are too far away";
         if (lootWindow.open) closeLoot(nowMs);
-        if (factions.loaded() && (uint8_t)reactionOf(*t) <= (uint8_t)Rank::Hostile) return "It is hostile to you";
+        if (!healer && (hostileToPlayer(*t) || (uint8_t)reactionOf(*t) < (uint8_t)Rank::Neutral))
+            return "It is hostile to you";
         // like the original client: gossip when the NPC has it, else straight to its quests or its wares
         const uint32_t f = t->field(UF::UNIT_NPC_FLAGS);
         if (!(f & kNpcGossip) && (f & kNpcQuestGiver)) questHello(guid, nowMs);

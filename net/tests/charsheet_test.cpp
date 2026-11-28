@@ -14,6 +14,16 @@ static void setF(WorldObject* o, uint16_t f, uint32_t v) { if (o->fields.size() 
 static uint32_t asBits(float x) { uint32_t u; memcpy(&u, &x, 4); return u; }
 
 int main() {
+    static_assert(SF::MINDAMAGE == 70 && SF::MAXDAMAGE == 71);
+    static_assert(SF::STAT0 == 84 && SF::POSSTAT0 == 89 && SF::NEGSTAT0 == 94);
+    static_assert(SF::RESISTANCE0 == 99);
+    static_assert(SF::ATTACK_POWER == 123 && SF::ATTACK_POWER_MODS == 124);
+    static_assert(SF::RANGED_ATTACK_POWER == 126 && SF::RANGED_ATTACK_POWER_MODS == 127);
+    static_assert(SF::MINRANGEDDAMAGE == 129 && SF::MAXRANGEDDAMAGE == 130);
+    static_assert(SF::BLOCK == 1024 && SF::DODGE == 1025 && SF::PARRY == 1026);
+    static_assert(SF::CRIT == 1029 && SF::RANGED_CRIT == 1030);
+    static_assert(SF::MOD_DAMAGE_DONE_POS == 1171);
+
     GameSession s;
     const uint64_t me = 0x77;
     auto create = [&](uint64_t guid, uint8_t type, bool self, uint32_t entry) {
@@ -40,7 +50,10 @@ int main() {
     setF(p, SF::RESISTANCE0, 1850); setF(p, SF::RESISTANCE0 + 2, 15);
     setF(p, SF::MINDAMAGE, asBits(34.4f)); setF(p, SF::MAXDAMAGE, asBits(61.6f));
     setF(p, SF::ATTACK_POWER, 300); setF(p, SF::ATTACK_POWER_MODS, 40u | (10u << 16));   // +40 -10
-    setF(p, SF::CRIT, asBits(5.25f)); setF(p, SF::DODGE, asBits(4.5f)); setF(p, SF::BLOCK, asBits(12.0f));
+    setF(p, SF::RANGED_ATTACK_POWER, 180); setF(p, SF::RANGED_ATTACK_POWER_MODS, 20u | (4u << 16));
+    setF(p, SF::MINRANGEDDAMAGE, asBits(4.5f)); setF(p, SF::MAXRANGEDDAMAGE, asBits(10.5f));
+    setF(p, SF::CRIT, asBits(5.25f)); setF(p, SF::RANGED_CRIT, asBits(3.75f));
+    setF(p, SF::DODGE, asBits(4.5f)); setF(p, SF::BLOCK, asBits(12.0f));
     setF(p, SF::MOD_DAMAGE_DONE_POS + 3, 45);
     // gear: entry, slot, item level
     struct G { uint32_t entry; int slot; uint32_t ilvl, invType; };
@@ -64,7 +77,10 @@ int main() {
     CHECK(c.armor == 1850 && c.resist[1] == 15, "armor and resistances (fire is index 1 after holy) armor %d fire %d", c.armor, c.resist[1]);
     CHECK(c.dmgMin == 34 && c.dmgMax == 62, "damage %d-%d", c.dmgMin, c.dmgMax);
     CHECK(c.attackPower == 330, "attack power with its two-short mods (%d)", c.attackPower);
+    CHECK(c.rangedAttackPower == 196 && c.rangedMin == 5 && c.rangedMax == 11,
+          "ranged attack stats %d %d-%d", c.rangedAttackPower, c.rangedMin, c.rangedMax);
     CHECK(c.crit > 5.2f && c.crit < 5.3f && c.dodge > 4.4f && c.parry == 0 && c.block > 11.9f, "percentages");
+    CHECK(c.rangedCrit > 3.7f && c.rangedCrit < 3.8f, "ranged crit %.2f", c.rangedCrit);
     CHECK(c.spellPower == 45, "spell power (%d)", c.spellPower);
     // slots counted: head, neck, shoulder, back, chest, wrist, hands, waist, legs, feet, 2 rings, 2 trinkets, main hand, off hand = 16
     // (no ranged); the two-hander fills the off hand: (30 + 32 + 40 + 40) / 16 = 8.875 -> 9

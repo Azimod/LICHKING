@@ -13,6 +13,8 @@ g++ -std=c++20 $SAN -Wall -Wextra "$N/tools/w3dlogin.cpp" $SRC -o "$OUT/w3dlogin
 g++ -std=c++20 $SAN -Wall "$N/tests/objects_test.cpp" $SRC -o "$OUT/objects_test"
 g++ -std=c++20 $SAN -Wall -Wextra "$N/tests/runes_test.cpp" $SRC -o "$OUT/runes_test"
 "$OUT/runes_test"
+g++ -std=c++20 $SAN -Wall -Wextra "$N/tests/factions_wire_test.cpp" $SRC -o "$OUT/factions_wire_test"
+"$OUT/factions_wire_test"
 g++ -std=c++20 $SAN -Wall -Wextra "$N/tests/wotlk_bootstrap_test.cpp" $SRC -o "$OUT/wotlk_bootstrap_test"
 "$OUT/wotlk_bootstrap_test"
 g++ -std=c++20 $SAN -Wall -Wextra "$N/tests/movement_wotlk_wire_test.cpp" "$N/movement.cpp" -o "$OUT/movement_wotlk_wire_test"
@@ -102,7 +104,8 @@ PORT3=$((PORT + 20))
 rm -f "$OUT/life.json"
 (cd "$N/tests" && timeout 70 python3 -u fake_server.py --port $PORT3 --stage5 "$OUT/life.json" --life > "$OUT/life_server.log" 2>&1 &)
 sleep 1
-echo PASSWORD | timeout 60 "$OUT/w3dlogin" 127.0.0.1:$PORT3 test --char 0 --stay 22 --life --log "$OUT/life.w3dl" \
+echo PASSWORD | timeout 60 "$OUT/w3dlogin" 127.0.0.1:$PORT3 test --char 0 --stay 22 --life \
+    --factions "$N/tests/data/factions_test.txt" --log "$OUT/life.w3dl" \
     --objects 0 --out "$OUT/life_client.log" > /dev/null
 sleep 1
 "$OUT/w3dlogin" --replay "$OUT/life.w3dl" --objects 0 > "$OUT/life_replay.log"

@@ -25,8 +25,8 @@ constexpr uint32_t kPanel = hudRgba(8, 8, 16, 150), kBorder = hudRgba(120, 100, 
 std::string ascii(const std::string& s) { return s; }   // UI stage 1: UTF-8 fonts
 
 
-// Name colour like the original's reaction colours (stage 5.12: by faction; without factions.txt NPCs with functions
-// are green and other creatures "neutral" yellow): hostile red, unfriendly orange, neutral yellow, friendly green;
+// Name colour like the original's reaction colours (stage 5.12: by faction; without factions.txt unknown NPCs with
+// functions are red and other creatures "neutral" yellow): hostile red, unfriendly orange, neutral yellow, friendly green;
 // players of our side blue, enemy players red.
 uint32_t unitColor(const w3n::GameSession& g, const WorldObject& o) {
     if (o.dead()) return hudRgba(150, 150, 150);
