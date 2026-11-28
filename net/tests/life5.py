@@ -2,12 +2,12 @@
 unequip / destroy, NPC gossip with NPC text, and three deaths with the three ways back to life
 (run to the corpse, the spirit healer, another player's resurrection spell).
 
-Independent Python implementation of the vanilla 1.12.1 server side, written from vMaNGOS:
-  HandleItemQuerySingleOpcode (item data), WorldPackets::Item / Loot / Spell::UseItem, PlayerMenu::SendGossipMenu,
+WotLK 3.3.5a fake-server paths for:
+  item data, WorldPackets::Item / Loot / Spell::UseItem, PlayerMenu::SendGossipMenu,
   NpcTextUpdate, Player::BuildPlayerRepop (ghost flag, corpse, reclaim delay, water walking, graveyard teleport),
   HandleReclaimCorpseOpcode (39 yd, delay), spirit healer (gossip -> SPIRIT_HEALER_CONFIRM -> ACTIVATE),
   ResurrectRequest / CMSG_RESURRECT_RESPONSE, MoveFlagChangeAck (u64 guid, counter, MovementInfo, u32 apply).
-Update field indices follow TrinityCore 3.3.5a (PLAYER_FLAGS 150, INV_SLOT_HEAD 324, COINAGE 1170,
+WotLK 3.3.5a update fields (PLAYER_FLAGS 150, INV_SLOT_HEAD 324, COINAGE 1170,
 ITEM stack 14 / durability 60,61, CONTAINER num slots 64 / slot 1 at 66, CORPSE owner 6).
 """
 import math, struct, time
@@ -276,14 +276,34 @@ class WorldLife(World5):
             if old: self.slots[(bag, slot)] = old
             self.send(0x0A9, update_packet([self.inv_values()]))
             return True
-        if op == 0x0AB:                                # CMSG_USE_ITEM: u8 bag, u8 slot, u8 spell slot, u16 target mask
-            if len(body) != 5: self.err(f"USE_ITEM size {len(body)}"); return True
-            bag, slot, spell_slot, mask = struct.unpack("<BBBH", body)
+        if op == 0x0AB:                                # WotLK CMSG_USE_ITEM header + SpellCastTargets
+            if len(body) < 24: self.err(f"USE_ITEM size {len(body)}"); return True
+            bag, slot, cast_count, spell_id, item_guid, glyph_index, cast_flags, mask = struct.unpack_from("<BBBIQIBI", body)
             g = self.slots.get((bag, slot))
-            L["use"].append([bag, slot, spell_slot, mask])
-            if not g or mask != 0: self.err("USE_ITEM of nothing / with a target"); return True
-            self.items[g][1] -= 1
-            self.send(0x0A9, update_packet([values(g, {14: self.items[g][1]})]))
+            if not g or g != item_guid: self.err("USE_ITEM item GUID / inventory location mismatch"); return True
+            entry = self.items[g][0]
+            item_info = ITEMS.get(entry)
+            if (cast_count != 0 or glyph_index != 0 or cast_flags != 0 or not item_info or
+                    spell_id != item_info[7]):
+                self.err("USE_ITEM cast fields / spell ID mismatch"); return True
+
+            offset = 24
+            if mask & (0x02 | 0x10 | 0x0800):
+                if offset >= len(body): self.err("USE_ITEM missing packed target"); return True
+                packed_len = 1 + body[offset].bit_count()
+                if offset + packed_len > len(body): self.err("USE_ITEM truncated packed target"); return True
+                _, offset = unpackguid(body, offset)
+            if mask & 0x40:
+                if offset >= len(body): self.err("USE_ITEM missing transport GUID"); return True
+                packed_len = 1 + body[offset].bit_count()
+                if offset + packed_len + 12 > len(body): self.err("USE_ITEM truncated destination"); return True
+                _, offset = unpackguid(body, offset)
+                offset += 12
+            if offset != len(body): self.err("USE_ITEM unexpected target data"); return True
+            L["use"].append([bag, slot, spell_id, mask])
+            if entry != 6948:
+                self.items[g][1] -= 1
+                self.send(0x0A9, update_packet([values(g, {14: self.items[g][1]})]))
             return True
         if op == 0x111:                                # CMSG_DESTROYITEM: u8 bag, u8 slot, u8 count, 3 x u8
             if len(body) != 6: self.err(f"DESTROYITEM size {len(body)}"); return True

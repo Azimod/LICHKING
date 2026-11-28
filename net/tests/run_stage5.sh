@@ -129,7 +129,7 @@ want = ["INVENTORY: 12s 34c money, 18 free bag slots", "Main Hand 15   Worn Shor
 missing = [w for w in want if w not in log]
 ok = (not r["errors"] and not missing and "TIMED OUT" not in log
       and L["loot"] == ["open", "item2", "money", "item0", "item3", "release"]
-      and L["equip"] == [[255, 25], [255, 24]] and L["use"] == [[255, 23, 0, 0]] and L["destroy"] == [[19, 0, 2]]
+      and L["equip"] == [[255, 25], [255, 24]] and L["use"] == [[255, 23, 433, 0]] and L["destroy"] == [[19, 0, 2]]
       and L["unequip"] == [[255, 3, 255]] and L["npc_text"] == 1 and L["repops"] == 2 and L["reclaims"] == 1
       and L["revived"] == ["corpse", "healer", "resurrect"] and L["flag_acks"] == [[720, 1], [720, 0], [720, 1], [720, 0]]
       and L["ghost_moves"] > 0 and L["ghost_moves_without_flag"] == 0 and L["alive_moves_with_flag"] == 0

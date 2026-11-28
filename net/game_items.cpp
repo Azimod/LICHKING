@@ -26,8 +26,25 @@ enum : uint16_t {
     SMSG_LOOT_ALL_PASSED = 0x29E, SMSG_LOOT_ROLL_WON = 0x29F, CMSG_LOOT_ROLL = 0x2A0, SMSG_LOOT_START_ROLL = 0x2A1, SMSG_LOOT_ROLL = 0x2A2,
 };
 constexpr uint16_t kCmsgQuestgiverQueryQuest = 0x186;   // 7.07: a quest-starting item (game_quests.cpp has the rest of the quest opcodes)
-constexpr uint16_t TARGET_FLAG_UNIT_ = 0x0002, TARGET_FLAG_OBJECT_ = 0x0800;   // SpellCastTargets masks
+constexpr uint32_t TARGET_FLAG_UNIT_ = 0x0002, TARGET_FLAG_ITEM_ = 0x0010,
+                   TARGET_FLAG_DEST_LOCATION_ = 0x0040, TARGET_FLAG_OBJECT_ = 0x0800;
 constexpr uint32_t kQueryBatch = 8;   // item queries per update(): the answers are ~250 bytes each
+
+void writeUseItemHeader(Writer& w, const InvItem& item, uint32_t spellId) {
+    w.u8(item.bag);
+    w.u8(item.slot);
+    w.u8(0);   // cast count
+    w.u32(spellId);
+    w.u64(item.guid);
+    w.u32(0);  // glyph index
+    w.u8(0);   // cast flags
+}
+
+void writeUseItemTarget(Writer& w, uint32_t mask, uint64_t targetGuid = 0) {
+    w.u32(mask);
+    if (mask & (TARGET_FLAG_UNIT_ | TARGET_FLAG_ITEM_ | TARGET_FLAG_OBJECT_))
+        w.packedGuid(targetGuid);
+}
 
 const char* lootErrorText(uint8_t e) {
     switch (e) {
@@ -283,20 +300,18 @@ uint32_t GameSession::freeBagSlots() const {
     return total > used ? total - used : 0;
 }
 
-// The item's first on-use spell (trigger 0) and its index among the item's five spells; 0 when unknown.
-static uint32_t itemUseSpell(const ItemInfo* i, uint8_t* index) {
-    *index = 0;
+// The item's first on-use spell (trigger 0); 0 when unknown.
+static uint32_t itemUseSpell(const ItemInfo* i) {
     if (!i) return 0;
     for (int k = 0; k < 5; ++k)
-        if (i->spellId[k] && i->spellTrigger[k] == 0) { *index = (uint8_t)k; return i->spellId[k]; }
+        if (i->spellId[k] && i->spellTrigger[k] == 0) return i->spellId[k];
     return 0;
 }
 
 // An item whose on-use spell wants a target (quest items used on a creature or an object: Foreman's Blackjack on a peon,
 // a vial at a corpse ...): the spell, else 0 (food, potions, the hearthstone, ground spells use no explicit target).
 uint32_t GameSession::itemTargetSpell(uint32_t entry) const {
-    uint8_t idx;
-    const uint32_t sp = itemUseSpell(itemInfoIfKnown(entry), &idx);
+    const uint32_t sp = itemUseSpell(itemInfoIfKnown(entry));
     // 7.16: an item-on-item spell (a lure, a weapon oil) names an item, not a unit / object
     if (!sp || spellNames.itemTarget(sp) || !spellNames.selfCastCount() || spellNames.selfCast(sp) || spellNames.ground(sp)) return 0;
     return sp;
@@ -364,12 +379,11 @@ bool GameSession::itemOnItemTarget(const InvItem& source, InvItem* out) const {
 }
 
 void GameSession::useItem(const InvItem& it, uint32_t nowMs, const WorldObject* forced) {
-    uint8_t index = 0;
-    const uint32_t useSpell = itemUseSpell(itemInfoIfKnown(it.entry), &index);
+    const uint32_t useSpell = itemUseSpell(itemInfoIfKnown(it.entry));
     // 7.07: "This Item Begins a Quest" without a spell of its own (A Mysterious Message, Kodo Hide Bag ...): the original client asks
     // the item itself for its quest - CMSG_QUESTGIVER_QUERY_QUEST u64 item, u32 quest, u8 RespondToGiver
     // takes an item guid; Item::HasQuest = StartQuest) and the server answers with the quest's details. CMSG_USE_ITEM on such an
-    // item has no spell slot to cast, and the server answers EQUIP_ERR_ITEM_NOT_FOUND ("Item not found").
+    // item has no on-use spell to cast, and the server answers EQUIP_ERR_ITEM_NOT_FOUND ("Item not found").
     if (const ItemInfo* qi = itemInfoIfKnown(it.entry); qi && qi->startQuest && !useSpell && it.guid) {
         Writer q;
         q.u64(it.guid);
@@ -385,9 +399,7 @@ void GameSession::useItem(const InvItem& it, uint32_t nowMs, const WorldObject* 
         if (itemOnItemTarget(it, &tgt)) { useItemOnItem(it, tgt.guid, nowMs); return; }
     }
     Writer w;
-    w.u8(it.bag);
-    w.u8(it.slot);
-    w.u8(index);  // spell slot of the item (its first on-use spell)
+    writeUseItemHeader(w, it, useSpell);
     // Targets (SpellCastTargets): food, drink, potions, the hearthstone act on the caster (mask 0). An item whose spell
     // needs a target (quest items "use on ...") must name it - the selected creature / player (UNIT 0x2) or object
     // (GAMEOBJECT 0x800); without it the server casts at the caster and nothing happens (Lazy Peons).
@@ -399,38 +411,29 @@ void GameSession::useItem(const InvItem& it, uint32_t nowMs, const WorldObject* 
     if (forced && needsTarget) t = forced;   // 6.75: a click on the object itself (interact)
     else if (needsTarget && (!t || t->self) && info && (info->cls == 12 || info->cls == 15)) t = objectForItem();   // (quest / misc items only)
     if (t && !t->self && (t->type == ObjType::Unit || t->type == ObjType::Player)) {
-        w.u16(TARGET_FLAG_UNIT_);
-        w.packedGuid(t->guid);
+        writeUseItemTarget(w, TARGET_FLAG_UNIT_, t->guid);
     } else if (t && t->type == ObjType::GameObject) {
-        w.u16(TARGET_FLAG_OBJECT_);
-        w.packedGuid(t->guid);
+        writeUseItemTarget(w, TARGET_FLAG_OBJECT_, t->guid);
     } else {
-        w.u16(0);
+        writeUseItemTarget(w, 0);
     }
     send(CMSG_USE_ITEM, w.b, nowMs);
 }
 
-// 7.16: use an item on another one. CMSG_USE_ITEM: bag, slot, the spell's slot among the item's spells, then the
-// SpellCastTargets mask TARGET_FLAG_ITEM 0x10 and the packed GUID of the item it goes on (vMaNGOS
-// SpellCastTargets::read / Spell::CheckCast; the same fields castSpellOnItem sends for an enchant).
+// 7.16: use an item on another one (TARGET_FLAG_ITEM 0x10).
 void GameSession::useItemOnItem(const InvItem& it, uint64_t itemGuid, uint32_t nowMs) {
     const ItemInfo* info = itemInfoIfKnown(it.entry);
-    uint8_t index = 0;
     uint32_t spell = 0;
     if (info)
         for (int k = 0; k < 5; ++k)
             if (info->spellId[k] && info->spellTrigger[k] == 0 && spellNames.itemTarget(info->spellId[k])) {
-                index = (uint8_t)k;
                 spell = info->spellId[k];
                 break;
             }
     if (!spell || !itemGuid) { useItem(it, nowMs); return; }   // not a use-on-item spell / nothing to put it on
     Writer w;
-    w.u8(it.bag);
-    w.u8(it.slot);
-    w.u8(index);
-    w.u16(0x10);   // TARGET_FLAG_ITEM: the packed GUID of the item
-    w.packedGuid(itemGuid);
+    writeUseItemHeader(w, it, spell);
+    writeUseItemTarget(w, TARGET_FLAG_ITEM_, itemGuid);
     send(CMSG_USE_ITEM, w.b, nowMs);
 }
 
@@ -466,16 +469,11 @@ uint32_t GameSession::itemGroundSpell(uint32_t entry) const {
 }
 
 void GameSession::useItemAt(const InvItem& it, const float pos[3], uint32_t nowMs) {
-    const ItemInfo* i = itemInfoIfKnown(it.entry);
-    uint8_t index = 0;   // which of the item's spells: the ground one
-    if (i)
-        for (int k = 0; k < 5; ++k)
-            if (i->spellId[k] && i->spellTrigger[k] == 0 && spellNames.ground(i->spellId[k])) { index = (uint8_t)k; break; }
+    const uint32_t spell = itemGroundSpell(it.entry);
     Writer w;
-    w.u8(it.bag);
-    w.u8(it.slot);
-    w.u8(index);
-    w.u16(0x40);   // TARGET_FLAG_DEST_LOCATION
+    writeUseItemHeader(w, it, spell);
+    w.u32(TARGET_FLAG_DEST_LOCATION_);
+    w.packedGuid(0);  // no transport
     w.f32(pos[0]); w.f32(pos[1]); w.f32(pos[2]);
     send(CMSG_USE_ITEM, w.b, nowMs);
 }

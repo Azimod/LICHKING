@@ -1,5 +1,5 @@
 // useitem_test — an item whose spell needs a target (quest items "use on ...": Foreman's Blackjack on a Lazy Peon) names the
-// selected creature / object in CMSG_USE_ITEM; food, potions and ground spells keep mask 0. 7.16: an item used on another
+// selected creature / object in CMSG_USE_ITEM; food and potions keep mask 0, ground spells carry a destination. 7.16: an item used on another
 // item (Shiny Bauble on the fishing pole) names its GUID with TARGET_FLAG_ITEM, taking the main hand for a held-item spell.
 #include <algorithm>
 #include <cstdio>
@@ -22,6 +22,24 @@ static void queryGameObjectInfo(GameSession& game, uint32_t entry, uint32_t type
     w.cstr("");
     w.cstr("");
     game.handle(0x05F, w.b, 1);
+}
+
+static bool useItemPacketMatches(const Bytes& data, uint8_t bag, uint8_t slot, uint32_t spell,
+                                 uint64_t itemGuid, uint32_t targetMask, uint64_t targetGuid = 0,
+                                 const float* destination = nullptr) {
+    Reader r(data);
+    if (r.u8() != bag || r.u8() != slot || r.u8() != 0 || r.u32() != spell ||
+        r.u64() != itemGuid || r.u32() != 0 || r.u8() != 0 || r.u32() != targetMask)
+        return false;
+    if (targetMask == 0x40) {
+        if (!destination || r.packedGuid() != 0) return false;
+        if (r.f32() != destination[0] || r.f32() != destination[1] || r.f32() != destination[2]) return false;
+    } else if (targetMask & (0x02 | 0x10 | 0x0800)) {
+        if (r.packedGuid() != targetGuid) return false;
+    } else if (targetGuid || destination) {
+        return false;
+    }
+    return !r.bad && !r.left();
 }
 
 int main() {
@@ -78,39 +96,63 @@ int main() {
     };
     item(16114, 19938);   // Foreman's Blackjack: Awaken Peon, needs the peon
     item(117, 433);       // bread: self
+    item(6948, 8690);     // Hearthstone: self
+    s.spellNames.addSelfCast(8690);
     InvItem blackjack, bread;
-    blackjack.bag = 255; blackjack.slot = 23; blackjack.entry = 16114;
-    bread.bag = 255; bread.slot = 24; bread.entry = 117;
+    blackjack.bag = 255; blackjack.slot = 23; blackjack.entry = 16114; blackjack.guid = 0x4000000000001001ull;
+    bread.bag = 255; bread.slot = 24; bread.entry = 117; bread.guid = 0x4000000000001002ull;
     std::vector<Bytes> sent;
     s.tap = [&](uint32_t, int dir, uint16_t op, const Bytes& d) { if (dir == 1 && op == 0x0AB) sent.push_back(d); };
 
     CHECK(s.itemTargetSpell(16114) == 19938, "blackjack needs a target");
     CHECK(s.itemTargetSpell(117) == 0, "bread does not");
 
-    s.useItem(blackjack, 10);   // no target: mask 0 (the server answers with its own error)
-    CHECK(sent.size() == 1 && sent[0].size() == 5 && sent[0][3] == 0 && sent[0][4] == 0, "no target -> mask 0");
+    s.useItem(blackjack, 10);   // backpack uses bag 255 and its full slot number
+    CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 255, 23, 19938, blackjack.guid, 0),
+          "backpack item -> WotLK header and no-target mask");
 
     s.setTarget(peon, 20);
     sent.clear();
     s.useItem(blackjack, 30);
-    // u8 bag, u8 slot, u8 spell index, u16 mask 0x0002, packed guid (mask byte + the non-zero bytes)
-    CHECK(sent.size() == 1 && sent[0].size() > 5 && sent[0][3] == 0x02 && sent[0][4] == 0x00, "peon -> UNIT mask");
-    if (sent.size() == 1 && sent[0].size() > 5) {
-        Reader r(sent[0]);
-        r.u8(); r.u8(); r.u8(); r.u16();
-        CHECK(r.packedGuid() == peon, "the peon's guid");
-    }
+    CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 255, 23, 19938, blackjack.guid, 0x02, peon),
+          "peon -> u32 UNIT mask and packed target");
 
     sent.clear();
     s.useItem(bread, 40);   // a self spell with a target selected: still mask 0
-    CHECK(sent.size() == 1 && sent[0].size() == 5 && sent[0][3] == 0 && sent[0][4] == 0, "bread -> mask 0 with a target");
+    CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 255, 24, 433, bread.guid, 0),
+          "bread -> self target mask despite a selected unit");
 
     s.setTarget(chest, 50);
     sent.clear();
     s.useItem(blackjack, 60);
-    CHECK(sent.size() == 1 && sent[0].size() > 5 && sent[0][3] == 0x00 && sent[0][4] == 0x08, "object -> GAMEOBJECT mask 0x800");
+    CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 255, 23, 19938, blackjack.guid, 0x0800, chest),
+          "object -> u32 GAMEOBJECT mask and packed target");
 
-    {   // without spell data (spells.txt missing) nothing can be told: the old packet, mask 0
+    InvItem hearthstone;
+    hearthstone.bag = 255; hearthstone.slot = 25; hearthstone.entry = 6948; hearthstone.guid = 0x4000000000001003ull;
+    sent.clear();
+    s.useItem(hearthstone, 70);
+    CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 255, 25, 8690, hearthstone.guid, 0),
+          "Hearthstone (6948) -> spell 8690 and self target");
+
+    InvItem pouchItem;
+    pouchItem.bag = 19; pouchItem.slot = 2; pouchItem.entry = 117; pouchItem.guid = 0x4000000000001004ull;
+    sent.clear();
+    s.useItem(pouchItem, 80);
+    CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 19, 2, 433, pouchItem.guid, 0),
+          "item inside bag -> bag slot address preserved");
+
+    s.spellNames.addGround(30000, 30.0f, 5.0f);
+    item(7000, 30000);
+    InvItem groundItem;
+    groundItem.bag = 255; groundItem.slot = 26; groundItem.entry = 7000; groundItem.guid = 0x4000000000001005ull;
+    const float groundPos[3] = {4.0f, -2.0f, 7.5f};
+    sent.clear();
+    s.useItemAt(groundItem, groundPos, 90);
+    CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 255, 26, 30000, groundItem.guid, 0x40, 0, groundPos),
+          "ground item -> spell ID, destination mask and location");
+
+    {   // without spell data (spells.txt missing), no unit target can be inferred
         GameSession bare;
         bare.objects.setSelf(me);
         ItemInfo i;
@@ -152,18 +194,16 @@ int main() {
         q.testSetItemInfo(tool);
         std::vector<Bytes> out;
         q.tap = [&](uint32_t, int dir, uint16_t op, const Bytes& d) { if (dir == 1 && op == 0x0AB) out.push_back(d); };
-        InvItem r1; r1.bag = 255; r1.slot = 25; r1.entry = 16333;
+        InvItem r1; r1.bag = 255; r1.slot = 25; r1.entry = 16333; r1.guid = 0x4000000000002001ull;
         q.useItem(r1, 100);
-        CHECK(out.size() == 1 && out[0].size() > 5 && out[0][3] == 0x00 && out[0][4] == 0x08, "quest item, no target -> the grave (0x800)");
-        if (out.size() == 1 && out[0].size() > 5) {
-            Reader r(out[0]);
-            r.u8(); r.u8(); r.u8(); r.u16();
-            CHECK(r.packedGuid() == 0xF110000002B7A001ull, "the grave's guid");
-        }
+        CHECK(out.size() == 1 && useItemPacketMatches(out[0], 255, 25, 20804, r1.guid, 0x0800,
+                                                       0xF110000002B7A001ull),
+              "quest item -> u32 GAMEOBJECT mask and packed grave guid");
         out.clear();
-        InvItem t1; t1.bag = 255; t1.slot = 26; t1.entry = 5956;
+        InvItem t1; t1.bag = 255; t1.slot = 26; t1.entry = 5956; t1.guid = 0x4000000000002002ull;
         q.useItem(t1, 110);   // not a quest item: as before
-        CHECK(out.size() == 1 && out[0].size() == 5 && out[0][3] == 0 && out[0][4] == 0, "a trade good -> mask 0");
+        CHECK(out.size() == 1 && useItemPacketMatches(out[0], 255, 26, 20805, t1.guid, 0),
+              "a trade good -> full item-use header and no-target mask");
     }
     {   // 6.73: quest objects of every kind answer the use key; the ones the server flagged for us come first
         GameSession q;
@@ -230,7 +270,9 @@ int main() {
         out.clear();
         InvItem b; b.bag = 255; b.slot = 28; b.entry = 2000; b.guid = 0x4000000000001235ull;
         q.useItem(b, 20);
-        CHECK(out.size() == 1 && out[0].first == 0x0AB, "quest item with an on-use spell -> CMSG_USE_ITEM");
+        CHECK(out.size() == 1 && out[0].first == 0x0AB &&
+              useItemPacketMatches(out[0].second, 255, 28, 433, b.guid, 0),
+              "quest item with an on-use spell -> full CMSG_USE_ITEM");
     }
     {   // 7.16: the converter's @item line: the requirement masks and the main-hand flag
         const char* path = "useitem_spells_tmp.txt";
@@ -308,16 +350,12 @@ int main() {
         }
         sent.clear();
         s.useItem(bait, 200);
-        CHECK(sent.size() == 1 && sent[0].size() > 5 && sent[0][3] == 0x10 && sent[0][4] == 0x00, "use -> TARGET_FLAG_ITEM 0x10");
-        if (sent.size() == 1) {
-            Reader r(sent[0]);
-            r.u8(); r.u8(); r.u8();
-            const uint16_t mask = r.u16();
-            CHECK(mask == 0x10 && r.packedGuid() == pole, "the pole's guid");
-        }
+        CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 255, 23, 8087, lureGuid, 0x10, pole),
+              "use -> u32 TARGET_FLAG_ITEM and packed pole guid");
         sent.clear();
         s.useItemOnItem(bait, pole, 210);   // the picked target (the touch-screen item list)
-        CHECK(sent.size() == 1 && sent[0].size() > 5 && sent[0][3] == 0x10 && sent[0][4] == 0x00, "useItemOnItem -> 0x10");
+        CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 255, 23, 8087, lureGuid, 0x10, pole),
+              "useItemOnItem -> full WotLK item-use packet");
     }
     std::printf("USE ITEM ON TARGET: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
     return g_fail != 0;
