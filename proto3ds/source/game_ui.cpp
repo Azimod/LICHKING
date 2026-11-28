@@ -543,7 +543,7 @@ void GameUi::cancelAction(w3n::GameSession& g, const Input& in) {
     if (p == Panel::Trainer) { g.closeTrainer(); return; }
     if (p == Panel::Binder) { g.binderConfirm = 0; return; }
     if (p == Panel::GuildBank) { g.closeGuildBank(); return; }
-    if (p == Panel::Bank) { g.closeBank(); return; }
+    if (p == Panel::Bank) { if (g.guildBank.pending) g.closeGuildBank(); g.closeBank(); return; }
     if (p == Panel::Taxi) { g.closeTaxi(); return; }
     if (p == Panel::Mail) { if (mailView_) mailView_ = 0; else g.closeMail(); return; }
     if (p == Panel::Auction) { g.closeAuction(); return; }
@@ -1623,12 +1623,22 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (!confirmed_) { confirm(tr("Buy a bank bag slot?", "Купить ячейку для сумки в банке?"), Act::BankBuySlot, 0); break; }
             g.buyBankSlot(now);
             break;
-        case Act::BankClose: g.closeBank(); break;
-        case Act::GuildBankOpen: g.openGuildBank(g.bank.npc, now); break;
+        case Act::BankClose:
+            if (g.guildBank.pending) g.closeGuildBank();
+            g.closeBank();
+            break;
+        case Act::GuildBankOpen:
+            guildBankMode_ = guildBankPage_ = 0;
+            guildBankSel_ = guildBankBagSel_ = -1;
+            guildBankBagGuid_ = 0;
+            g.openGuildBank(g.bank.npc, now);
+            break;
         case Act::GuildBankTab:
             if (arg >= 0 && arg < w3n::kGuildBankTabCount) {
                 g.queryGuildBankTab(static_cast<uint8_t>(arg), now);
                 guildBankSel_ = -1;
+                guildBankBagSel_ = -1;
+                guildBankBagGuid_ = 0;
                 guildBankPage_ = 0;
             }
             break;
@@ -1685,8 +1695,14 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             guildBankPage_ = std::max(0, guildBankPage_ + arg);
             guildBankSel_ = -1;
             guildBankBagSel_ = -1;
+            guildBankBagGuid_ = 0;
             break;
-        case Act::GuildBankClose: g.closeGuildBank(); break;
+        case Act::GuildBankClose:
+            g.closeGuildBank();
+            guildBankMode_ = guildBankPage_ = 0;
+            guildBankSel_ = guildBankBagSel_ = -1;
+            guildBankBagGuid_ = 0;
+            break;
         // ---- flight master (UI stage 6)
         case Act::TaxiPick: taxiSel_ = arg; break;
         case Act::TaxiFly: if (taxiSel_ > 0) g.flyTo((uint32_t)taxiSel_, now); break;

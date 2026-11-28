@@ -1490,8 +1490,9 @@ int main(int argc, char** argv) {
         WorldObject* me = vault.s.objects.find(meGuid);
         bool setup = me != nullptr;
         if (me) {
-            me->fields.resize(std::max<size_t>(me->fields.size(), UF::PLAYER_GUILDID + 1));
+            me->fields.resize(std::max<size_t>(me->fields.size(), UF::PLAYER_FIELD_COINAGE + 1));
             me->fields[UF::PLAYER_GUILDID] = 77;
+            me->fields[UF::PLAYER_FIELD_COINAGE] = 100;
         }
         vault.s.bank.open = true;
         vault.s.bank.npc = 0xF130000045000444ull;
@@ -1505,13 +1506,21 @@ int main(int argc, char** argv) {
         const bool dispatched = vault.s.handle(0x3E8, response.b, vault.in.nowMs);
         const bool shown = dispatched && vault.ui.panel(vault.s) == GameUi::Panel::GuildBank;
         vault.sent.clear();
+        const bool amountPrompt = vault.tap(GameUi::Act::GuildBankDepositMoney) && vault.ui.keyboardOpen();
+        const bool overflowRejected = amountPrompt && vault.type("4294967296") && !vault.sentOp(0x3EC);
+        const bool balancePrompt = vault.tap(GameUi::Act::GuildBankDepositMoney) && vault.ui.keyboardOpen();
+        const bool balanceRejected = balancePrompt && vault.type("101") && !vault.sentOp(0x3EC);
+        const bool validPrompt = vault.tap(GameUi::Act::GuildBankDepositMoney) && vault.ui.keyboardOpen();
+        const bool validDeposit = validPrompt && vault.type("100") && vault.sentOp(0x3EC);
+        vault.sent.clear();
         const bool changedTab = shown && vault.tap(GameUi::Act::GuildBankTab, 0) && vault.sentOp(0x3E7);
         const bool rosterPreserved = vault.s.guild.members.size() == 1 &&
                                      vault.s.guild.members[0].name == "Roster member";
         const bool closed = vault.tap(GameUi::Act::GuildBankClose) &&
                             !vault.s.guildBank.open && vault.s.bank.open;
-        result("guild_bank_ui", setup && sentOpen && shown && changedTab && rosterPreserved && closed,
-               "separate panel, activate/query/close; personal bank and guild roster preserved");
+        result("guild_bank_ui", setup && sentOpen && shown && overflowRejected && balanceRejected &&
+                                    validDeposit && changedTab && rosterPreserved && closed,
+               "separate panel, copper validation, activate/query/close; bank and roster preserved");
     }
     {   // contact sheet of every screenshot
         const int cols = 4, w = kTouchW + 8, h = kTouchH + 22;

@@ -43,15 +43,21 @@ int main() {
         vault.guild.members.push_back({1, 1, "Member", "", 0, 0, 80, 1, 0});
         uint16_t sentOp = 0;
         Bytes sent;
+        std::vector<std::pair<uint16_t, Bytes>> packets;
         vault.tap = [&](uint32_t, int direction, uint16_t op, const Bytes& payload) {
-            if (direction == 1) { sentOp = op; sent = payload; }
+            if (direction == 1) { sentOp = op; sent = payload; packets.push_back({op, payload}); }
         };
 
         vault.openGuildBank(banker, 200);
-        assert(sentOp == 0x3E6 && !vault.guildBank.open && vault.guildBank.pending);
+        assert(packets.size() == 2 && packets[0].first == 0x3E6 && packets[1].first == 0x3E7);
+        assert(!vault.guildBank.open && vault.guildBank.pending);
         {
-            Reader r(sent);
+            Reader r(packets[0].second);
             assert(r.u64() == banker && r.u8() == 1 && !r.bad && !r.left());
+        }
+        {
+            Reader r(packets[1].second);
+            assert(r.u64() == banker && r.u8() == 0 && r.u8() == 1 && !r.bad && !r.left());
         }
 
         Writer full;

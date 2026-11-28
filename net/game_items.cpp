@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 #include "game.hpp"
 
@@ -38,7 +39,9 @@ bool parseGuildBankList(const Bytes& data, GuildBankState& state) {
     GuildBankState next = state;
     next.money = r.u64();
     next.tab = r.u8();
-    next.withdrawLimit = static_cast<int32_t>(r.u32());
+    const uint32_t withdrawLimit = r.u32();
+    if (withdrawLimit != UINT32_MAX && withdrawLimit > (uint32_t)std::numeric_limits<int32_t>::max()) return false;
+    next.withdrawLimit = withdrawLimit == UINT32_MAX ? -1 : static_cast<int32_t>(withdrawLimit);
     const bool fullUpdate = r.u8() != 0;
     if (r.bad || next.tab >= kGuildBankTabCount) return false;
 
@@ -131,6 +134,10 @@ const char* lootErrorText(uint8_t e) {
 
 void GameSession::openGuildBank(uint64_t npc, uint32_t nowMs) {
     if (!npc) return;
+    if (!guildId()) {
+        addLocal("You are not in a guild.", nowMs);
+        return;
+    }
     guildBank = GuildBankState();
     guildBank.npc = npc;
     guildBank.pending = true;
@@ -138,6 +145,7 @@ void GameSession::openGuildBank(uint64_t npc, uint32_t nowMs) {
     w.u64(npc);
     w.u8(1);
     send(CMSG_GUILD_BANKER_ACTIVATE, w.b, nowMs);
+    queryGuildBankTab(0, nowMs);
 }
 
 void GameSession::queryGuildBankTab(uint8_t tab, uint32_t nowMs) {
