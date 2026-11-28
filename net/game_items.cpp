@@ -942,16 +942,23 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             }
             lootWindow.money = 0;
             return true;
-        // ---- 6.88: group loot rolls (vMaNGOS Group::SendLootStartRoll / SendLootRoll / SendLootRollWon / SendLootAllPassed;
-        // cMaNGOS adds a vote mask byte to START_ROLL and an auto-pass byte to ROLL: read when there)
+        // ---- 6.88: WotLK group loot rolls (map, slot, item, random data, optional item count, countdown, vote mask)
         case SMSG_LOOT_START_ROLL: {
+            const size_t size = r.left();
+            constexpr size_t kWotlkRollWithoutItemCount = 33;
+            constexpr size_t kWotlkRollWithItemCount = 37;
+            if (size != kWotlkRollWithoutItemCount && size < kWotlkRollWithItemCount) return true;
             LootRoll lr;
-            lr.looted = r.u64(); lr.slot = r.u32(); lr.itemId = r.u32();
+            lr.looted = r.u64();
+            r.u32();   // map id
+            lr.slot = r.u32(); lr.itemId = r.u32();
             r.u32();   // random suffix
             lr.randomProp = r.u32();
+            if (size >= kWotlkRollWithItemCount) r.u32();   // item count
             const uint32_t cd = r.u32();
+            const uint8_t m = r.u8();
             if (r.bad) return true;
-            if (r.left() >= 1) { const uint8_t m = r.u8(); if (m & 0x6) lr.voteMask = m | 1; }
+            if (m & 0x6) lr.voteMask = m | 1;
             lr.startMs = nowMs;
             lr.countdownMs = cd >= 5000 && cd <= 600000 ? cd : 60000;
             for (const LootRoll& o : lootRolls) if (o.looted == lr.looted && o.slot == lr.slot) return true;   // sent again (relog)

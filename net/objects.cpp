@@ -793,9 +793,15 @@ bool ObjectTable::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
         }
         case ObjOp::SMSG_NAME_QUERY_RESPONSE: {
             Reader r(data);
-            uint64_t g = r.u64();
+            uint64_t g = r.packedGuid();
+            uint8_t found = r.u8();
+            if (r.bad || found != 0) return true;
             std::string name = r.cstr();
-            if (name.empty()) return true;
+            r.cstr();   // realm name
+            r.u8();     // race
+            r.u8();     // gender
+            r.u8();     // class
+            if (r.bad || !g || name.empty()) return true;
             playerNames_[g] = name;
             if (WorldObject* o = find(g)) o->name = name;
             stats.nameAnswers++;
@@ -808,13 +814,15 @@ bool ObjectTable::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             std::string name = r.cstr();
             r.cstr(); r.cstr(); r.cstr();
             std::string sub = r.cstr();
-            if (r.bad) return true;
-            creatureNames_[entry] = {name, sub};
+            r.cstr();   // icon name
+            if (r.bad || r.left() < 16) return true;
             r.u32();   // type flags
             const uint32_t ctype = r.u32();
             r.u32();   // family
             const uint32_t rank = r.u32();
-            const uint8_t rk = r.bad || rank > 4 ? 0 : (uint8_t)rank, ct = r.bad || ctype > 255 ? 0 : (uint8_t)ctype;
+            if (r.bad) return true;
+            creatureNames_[entry] = {name, sub};
+            const uint8_t rk = rank > 4 ? 0 : (uint8_t)rank, ct = ctype > 255 ? 0 : (uint8_t)ctype;
             creatureRank_[entry] = {rk, ct};
             for (auto& [g, o] : objs_)
                 if (o.type == ObjType::Unit && o.entry() == entry) { o.name = name; o.subname = sub; o.rank = rk; o.creatureType = ct; }

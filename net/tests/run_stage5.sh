@@ -272,6 +272,7 @@ g++ -std=c++20 $SAN -Wall "$N/tests/autoattack_test.cpp" $SRC -o "$OUT/autoattac
 g++ -std=c++20 $SAN -Wall "$N/tests/lootroll_test.cpp" $SRC -o "$OUT/lootroll_test"   # 6.88
 g++ -std=c++20 $SAN -Wall "$N/tests/loot_response_test.cpp" $SRC -o "$OUT/loot_response_test"
 g++ -std=c++20 $SAN -Wall "$N/tests/vendor_wire_test.cpp" $SRC -o "$OUT/vendor_wire_test"
+g++ -std=c++20 $SAN -Wall "$N/tests/world_query_wire_test.cpp" $SRC -o "$OUT/world_query_wire_test"
 g++ -std=c++20 $SAN -Wall "$N/tests/recipe_test.cpp" "$N/tables.cpp" -o "$OUT/recipe_test"   # 6.90
 # 6.64: cast prediction (bar and animation start on send)
 g++ -std=c++20 $SAN -Wall "$N/tests/castpredict_test.cpp" $SRC -o "$OUT/castpredict_test"
@@ -289,6 +290,7 @@ g++ -std=c++20 $SAN -Wall -I"$N" "$N/tests/taxi_mask_test.cpp" $SRC -o "$OUT/tax
 "$OUT/lootroll_test"
 "$OUT/loot_response_test"
 "$OUT/vendor_wire_test"
+"$OUT/world_query_wire_test"
 "$OUT/recipe_test" "$OUT/recipes.txt"
 "$OUT/useitem_test"
 "$OUT/channels_test"
