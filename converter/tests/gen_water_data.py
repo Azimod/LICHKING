@@ -182,11 +182,13 @@ def mclq_layer(heights, tiles, depth=0):
     assert len(d) == 804
     return d
 
-def adt(tx, ty, liquids, terrain_z, modf_list):
+def adt(tx, ty, liquids, terrain_z, modf_list, mh2o_data=None):
     """liquids: {(cy, cx): (mcnk liquid flags, [layer bytes])}; terrain_z: {(cy, cx): z}"""
     mwmo = b"World\\wmo\\Test\\Pool.wmo\0"
     data = chunk("MVER", struct.pack("<I", 18)) + chunk("MTEX", b"Textures\\Test\\Wall.blp\0") + chunk("MMDX", b"") + chunk("MMID", b"")
     data += chunk("MWMO", mwmo) + chunk("MWID", struct.pack("<I", 0)) + chunk("MDDF", b"") + chunk("MODF", b"".join(modf_list))
+    if mh2o_data is not None:
+        data += chunk("MH2O", mh2o_data)
     for cy in range(16):
         for cx in range(16):
             flags, layers = liquids.get((cy, cx), (0, []))
@@ -202,6 +204,25 @@ def adt(tx, ty, liquids, terrain_z, modf_list):
                 body += b"QLCM" + struct.pack("<I", 0) + payload          # vanilla: the MCLQ header's own size is 0
             data += chunk("MCNK", bytes(hdrc) + body)
     write(f"World/Maps/Test/Test_{tx}_{ty}.adt", data)
+
+def mh2o(layers):
+    headers = bytearray(256 * 12)
+    instance_offset = len(headers)
+    payload = headers + bytearray(24 * len(layers))
+    for i, (cy, cx, liquid_type, height, x, y, width, layer_height) in enumerate(layers):
+        bitmap = bytes([0x07])  # Three wet cells and one dry cell in the 2x2 sub-rectangle.
+        bitmap_offset = len(payload)
+        payload += bitmap
+        heights_offset = len(payload)
+        vertex_heights = [height] * ((width + 1) * (layer_height + 1))
+        payload += struct.pack(f"<{len(vertex_heights)}f", *vertex_heights)
+        instance = struct.pack("<HHffBBBBII", liquid_type, 0, height, height, x, y, width, layer_height,
+                               bitmap_offset, heights_offset)
+        instance_start = instance_offset + i * 24
+        payload[instance_start:instance_start + 24] = instance
+        header_start = (cy * 16 + cx) * 12
+        struct.pack_into("<III", payload, header_start, instance_start, 1, 0)
+    return payload
 
 full = [0] * 64
 lake_tiles = [0x0F] + [0] * 63
@@ -219,6 +240,14 @@ terr32 = {(2, 3): 70.0, (2, 4): 70.0, (5, 5): -20.0, (6, 6): 70.0}
 adt(32, 48, liq32, terr32, modfs)
 liq33 = {(1, 1): (0x04, [mclq_layer([60.0] * 81, full)])}
 adt(33, 48, liq33, {(1, 1): 50.0}, modfs)
+mh2o_layers = [
+    (2, 2, 1, 60.0, 1, 2, 2, 2),
+    (2, 3, 2, 61.0, 1, 2, 2, 2),
+    (2, 4, 3, 62.0, 1, 2, 2, 2),
+    (2, 5, 4, 63.0, 1, 2, 2, 2),
+    (2, 6, 5, 64.0, 1, 2, 2, 2),
+]
+adt(34, 48, {}, {(2, cx): 50.0 for cx in range(2, 7)}, modfs, mh2o(mh2o_layers))
 
 # ------------------------------------------------------------ expectations
 def cell_centre(tx, ty, cy, cx, r, k):
@@ -271,4 +300,12 @@ open(expect_path.replace(".txt", "_dungeon.txt"), "w").write("\n".join(dexp) + "
 # merged quads: the deep, flat ocean chunk is one rectangle
 exp.append("T 32 48 1 2")
 open(expect_path, "w").write("\n".join(exp) + "\n")
+# MH2O: DBC type IDs 1/5 -> water, 2 -> ocean, 3 -> magma, 4 -> slime.
+mh2o_exp = ["K 34 48 15"]
+for cx, kind, height in ((2, 0, 60.0), (3, 1, 61.0), (4, 2, 62.0), (5, 3, 63.0), (6, 0, 64.0)):
+    x, y = cell_centre(34, 48, 2, cx, 2, 1)
+    mh2o_exp.append(f"Q {x:.4f} {y:.4f} 1 {kind} {height:.3f}")
+x, y = cell_centre(34, 48, 2, 2, 3, 2)
+mh2o_exp.append(f"Q {x:.4f} {y:.4f} 0 255 0")
+open(expect_path.replace(".txt", "_mh2o.txt"), "w").write("\n".join(mh2o_exp) + "\n")
 print(f"water data: {len(exp)} expectations, {len(quads)} building cells, {wmo_wet} wet grid cells from buildings")

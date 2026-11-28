@@ -570,8 +570,8 @@ bool emitTile(const Options& o, const wowee::pipeline::ADTTerrain& adt, const st
               PackWriter& pack, ConvStats& st,
               const std::function<void(std::vector<W3dPlacement>&)>& wmoPlace = nullptr,
               const std::vector<uint8_t>* adtBytes = nullptr);
-// Liquids (stage 5.26). collectAdtLiquids: the MCLQ layers of a tile (from the raw ADT when given - all layers, deep
-// water - else from WoWee's parse), with their depth over the terrain. emitLiquids: WATR (mesh, animated game
+// Liquids (stage 5.26). collectAdtLiquids: parsed MH2O layers when present; otherwise the raw MCLQ layers (all layers,
+// including deep-water flags), with their depth over the terrain. emitLiquids: WATR (mesh, animated game
 // textures, Light.dbc colours) + LIQD (query grid) for every tile with a TERR that got liquids (data may be null).
 void collectAdtLiquids(const Options& o, const std::vector<uint8_t>* adtBytes, const wowee::pipeline::ADTTerrain& adt,
                        ConvStats& st);

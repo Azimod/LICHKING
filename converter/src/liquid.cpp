@@ -1,4 +1,4 @@
-// Liquids (stage 5.26): lakes, rivers, the sea, lava and slime of the terrain (ADT MCLQ) and of buildings (WMO MLIQ)
+// Liquids (stage 5.26): lakes, rivers, the sea, lava and slime of terrain (ADT MCLQ / MH2O) and buildings (WMO MLIQ)
 // -> WATR (what the 3DS draws, with the game's animated textures and Light.dbc colours) + LIQD (where the surfaces
 // are: swimming, water walking, falling into water, the underwater view).
 //
@@ -64,6 +64,16 @@ std::vector<McnkLiquid> scanMclq(const std::vector<uint8_t>& b, ConvStats& st) {
     return out;
 }
 
+bool hasMh2oChunk(const std::vector<uint8_t>& b) {
+    for (size_t p = 0; p + 8 <= b.size();) {
+        const uint32_t len = rd32(&b[p + 4]);
+        if (len > b.size() - p - 8) break;
+        if (!std::memcmp(&b[p], "O2HM", 4)) return true;
+        p += 8 + len;
+    }
+    return false;
+}
+
 void initChunk(ConvStats::LiquidChunk& c) {
     std::memset(c.cell, W3D_LIQ_DRY, sizeof c.cell);
     for (auto& cell : c.h) for (float& v : cell) v = -1e30f;
@@ -73,6 +83,10 @@ void initChunk(ConvStats::LiquidChunk& c) {
 // Corner q (0 (r,k), 1 (r,k+1), 2 (r+1,k), 3 (r+1,k+1)) of cell (r, k) as an index into a chunk's 9 x 9 vertices.
 inline int cornerVertex(int r, int k, int q) { return (r + (q >> 1)) * 9 + k + (q & 1); }
 float cellTop(const ConvStats::LiquidChunk& c, int ci) { return std::max({c.h[ci][0], c.h[ci][1], c.h[ci][2], c.h[ci][3]}); }
+
+int w3dLiquidKind(uint16_t liquidType) {
+    return liquidType == 0 ? W3D_LIQUID_WATER : (liquidType - 1) % 4;
+}
 
 // Terrain height at the outer vertex (r, c) of a chunk (WoWee heights: 9 outer + 8 inner per row pair).
 bool terrainAt(const wowee::pipeline::ADTTerrain& adt, int ci, int r, int c, float* z) {
@@ -120,7 +134,39 @@ void collectAdtLiquids(const Options& o, const std::vector<uint8_t>* adtBytes, c
         initChunk(c);
         return c;
     };
-    if (adtBytes) {   // the real file: every layer, deep cells
+    const bool hasParsedWater = std::any_of(adt.waterData.begin(), adt.waterData.end(),
+                                            [](const auto& water) { return water.hasWater(); });
+    const bool hasMh2o = adtBytes && hasMh2oChunk(*adtBytes) && hasParsedWater;
+    auto collectParsedLayers = [&](bool liquidTypeIsDbcId) {
+        for (int ci = 0; ci < 256; ++ci)
+            for (const auto& layer : adt.waterData[ci].layers) {
+                if (layer.width < 1 || layer.height < 1 || layer.x + layer.width > 8 || layer.y + layer.height > 8) continue;
+                const int vertexWidth = layer.width + 1;
+                const size_t vertexCount = static_cast<size_t>(vertexWidth) * (layer.height + 1);
+                if (layer.heights.size() < vertexCount) continue;
+
+                float heights[81];
+                uint8_t tiles[64];
+                std::fill(heights, heights + 81, layer.maxHeight);
+                std::fill(tiles, tiles + 64, 0x0F);
+                for (int row = 0; row <= layer.height; ++row)
+                    for (int col = 0; col <= layer.width; ++col)
+                        heights[(layer.y + row) * 9 + layer.x + col] = layer.heights[row * vertexWidth + col];
+                for (int row = 0; row < layer.height; ++row)
+                    for (int col = 0; col < layer.width; ++col)
+                        if (layer.y + row < static_cast<int>(layer.mask.size()) &&
+                            ((layer.mask[layer.y + row] >> (layer.x + col)) & 1))
+                            tiles[(layer.y + row) * 8 + layer.x + col] = 0;
+
+                const int kind = liquidTypeIsDbcId ? w3dLiquidKind(layer.liquidType)
+                                                   : std::min<int>(layer.liquidType, 3);
+                mergeLayer(chunkOf(ci), kind, heights, tiles, st);
+                ++st.liquidLayers;
+            }
+    };
+    if (hasMh2o) {
+        collectParsedLayers(true);
+    } else if (adtBytes) {   // No MH2O layers: preserve the legacy MCLQ path, including its deep-water flags.
         static const int kKinds[4] = {W3D_LIQUID_WATER, W3D_LIQUID_OCEAN, W3D_LIQUID_MAGMA, W3D_LIQUID_SLIME};
         for (const McnkLiquid& m : scanMclq(*adtBytes, st)) {
             if (!m.count || m.index >= 256) continue;
@@ -136,25 +182,8 @@ void collectAdtLiquids(const Options& o, const std::vector<uint8_t>* adtBytes, c
                 ++st.liquidLayers;
             }
         }
-    } else {   // WoWee's layers (synthetic tiles): one per MCNK, 0x80 cells already dropped
-        for (int ci = 0; ci < 256; ++ci)
-            for (const auto& L : adt.waterData[ci].layers) {
-                if (L.width < 1 || L.height < 1 || L.x + L.width > 8 || L.y + L.height > 8) continue;
-                const int vw = L.width + 1;
-                if ((int)L.heights.size() < vw * (L.height + 1)) continue;
-                float heights[81];
-                uint8_t tiles[64];
-                std::fill(heights, heights + 81, L.maxHeight);
-                std::fill(tiles, tiles + 64, 0x0F);
-                for (int j = 0; j <= L.height; ++j)
-                    for (int i = 0; i < vw; ++i) heights[(L.y + j) * 9 + L.x + i] = L.heights[j * vw + i];
-                for (int j = 0; j < L.height; ++j)
-                    for (int i = 0; i < L.width; ++i)
-                        if (j >= (int)L.mask.size() || ((L.mask[j] >> i) & 1)) tiles[(L.y + j) * 8 + L.x + i] = 0;
-                ConvStats::LiquidChunk& c = chunkOf(ci);
-                mergeLayer(c, std::min<int>(L.liquidType, 3), heights, tiles, st);
-                ++st.liquidLayers;
-            }
+    } else {
+        collectParsedLayers(false);
     }
     if (chunks.empty()) return;
     for (auto& [ci, c] : chunks) {

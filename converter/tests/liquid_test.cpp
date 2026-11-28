@@ -1,7 +1,8 @@
 // Stage 5.26: checks the liquids of a converted pack against expect.txt from gen_water_data.py.
 //   liquid_test <pack.w3dp> <expect.txt>
 // Q lines: the LIQD query (w3d_liquid_at, as the 3DS uses it); F: frames of each liquid's WATR batches;
-// L: the LIQD look (Light.dbc colours); T: WATR triangles of a liquid in a tile. Also: every WATR vertex inside its
+// L: the LIQD look (Light.dbc colours); T: WATR triangles of a liquid in a tile;
+// K: required W3D liquid kinds in a tile. Also: every WATR vertex inside its
 // tile's quantisation range, every batch's frames packed, and a random sweep that never crashes the query.
 #include "w3d_format.h"
 #include "w3d_liquid.h"
@@ -82,6 +83,29 @@ int main(int argc, char** argv) {
             for (uint32_t i = 0; i < wh.batchCount; ++i) if (wb[i].liquid == liq) n += wb[i].indexCount / 3;
             if (n != tris) bad("tile " + std::to_string(tx) + "_" + std::to_string(ty) + " liquid " + std::to_string(liq) + ": " +
                                std::to_string(n) + " triangles, expected " + std::to_string(tris));
+        } else if (k == "K") {
+            unsigned tx, ty, want; s >> tx >> ty >> want;
+            auto water = by.find({W3D_ENTRY_WATER, w3d_tile_id(tx, ty)});
+            auto liquid = by.find({W3D_ENTRY_LIQUID, w3d_tile_id(tx, ty)});
+            ++checks;
+            if (water == by.end() || liquid == by.end()) {
+                bad("MH2O tile " + std::to_string(tx) + "_" + std::to_string(ty) + " is missing WATR or LIQD");
+                continue;
+            }
+            const uint8_t* lp = b.data() + liquid->second->offset;
+            if (!w3d_liquid_valid(lp, liquid->second->size)) {
+                bad("MH2O tile " + std::to_string(tx) + "_" + std::to_string(ty) + " has invalid LIQD");
+                continue;
+            }
+            const uint8_t* wp = b.data() + water->second->offset;
+            W3dWaterHeader wh; std::memcpy(&wh, wp, sizeof wh);
+            const W3dWaterBatch* wb = reinterpret_cast<const W3dWaterBatch*>(wp + wh.offBatches);
+            unsigned got = 0;
+            for (uint32_t i = 0; i < wh.batchCount; ++i)
+                if (wb[i].liquid < 4) got |= 1u << wb[i].liquid;
+            if ((got & want) != want)
+                bad("MH2O tile " + std::to_string(tx) + "_" + std::to_string(ty) + " liquid kinds " +
+                    std::to_string(got) + ", expected mask " + std::to_string(want));
         }
     }
     // every WATR: frames as expected, textures packed, positions decode inside the bounds

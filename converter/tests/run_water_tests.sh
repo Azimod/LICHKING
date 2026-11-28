@@ -20,6 +20,9 @@ grep -q "lake_a.1.blp: 32x32, mean rgb 144 144 144, saturation 0.00 -> Light.dbc
 "$B/w3dconv" --info "$OUT/water.w3dp" | tee "$OUT/info.log" | grep -E "LIQD|WATR|water |liquid |^OK"
 grep -q "^OK" "$OUT/info.log"
 "$OUT/liquid_test" "$OUT/water.w3dp" "$OUT/expect.txt"
+# 3.3.5a terrain water comes from MH2O; exercise ID-to-kind mapping and both WATR/LIQD output.
+"$B/w3dconv" --data "$OUT/Data" --map Test --tiles 34 48 34 48 -o "$OUT/mh2o.w3dp" -v > "$OUT/mh2o.log" 2>&1 || { tail -20 "$OUT/mh2o.log"; exit 1; }
+"$OUT/liquid_test" "$OUT/mh2o.w3dp" "$OUT/expect_mh2o.txt"
 # the instance map: the pool and the lava pit of its building, in map43.w3dp
 "$B/w3dconv" --data "$OUT/Data" --dungeons -o "$OUT/packs" > "$OUT/dungeon.log" 2>&1 || { tail -20 "$OUT/dungeon.log"; exit 1; }
 "$B/w3dconv" --info "$OUT/packs/map43.w3dp" | grep -E "LIQD|^OK"
