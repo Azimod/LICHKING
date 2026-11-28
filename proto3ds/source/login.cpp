@@ -632,7 +632,7 @@ void LoginFlow::networkOffline() {
                 game_.handle(op, d, sessionMs());
             });
             world_.beginOffline(c.guid, offlineSession_.characters(), offlineSession_.mapId(), pos, o);
-            offlineTrace("networkOffline: beginOffline map=%u", offlineSession_.mapId());
+            offlineTrace("networkOffline: beginOffline map=%u", static_cast<unsigned int>(offlineSession_.mapId()));
             loadDataTables();
             offlineTrace("networkOffline: tables loaded");
             game_.tap = nullptr;
@@ -644,7 +644,7 @@ void LoginFlow::networkOffline() {
             {
                 const w3n::offline::WorldData* d = offlineSession_.world().data();
                 perf::event("offline: pack '%s', map %u | %u creatures, %u spawns, %u items, %u spells | policy %d",
-                            d ? d->name.c_str() : "?", offlineSession_.mapId(),
+                            d ? d->name.c_str() : "?", static_cast<unsigned int>(offlineSession_.mapId()),
                             d ? (unsigned)d->creatures.size() : 0u, d ? (unsigned)d->spawns.size() : 0u,
                             d ? (unsigned)d->items.size() : 0u, d ? (unsigned)d->spells.size() : 0u,
                             offlinePolicyLoaded_ ? 1 : 0);
@@ -672,7 +672,9 @@ void LoginFlow::networkOffline() {
                     if (e && e->used) ++used;
                 }
                 perf::event("offline: %u frames, sim avg %.2f ms max %.2f ms | %u packets in / %u out | %d entities | policy %d",
-                            offlineFrames_, avg, mx, offlineSession_.stats.packetsIn, offlineSession_.stats.packetsOut, used,
+                            static_cast<unsigned int>(offlineFrames_), avg, mx,
+                            static_cast<unsigned int>(offlineSession_.stats.packetsIn),
+                            static_cast<unsigned int>(offlineSession_.stats.packetsOut), used,
                             offlinePolicyLoaded_ ? 1 : 0);
                 offlineSimTicks_ = offlineSimMaxTicks_ = 0;
                 offlineFrames_ = 0;
