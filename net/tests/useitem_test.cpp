@@ -42,28 +42,70 @@ static bool useItemPacketMatches(const Bytes& data, uint8_t bag, uint8_t slot, u
     return !r.bad && !r.left();
 }
 
+static Bytes itemQueryResponse(uint32_t entry, const char* name, uint32_t cls, uint32_t subclass,
+                               uint32_t buyPrice, uint32_t sellPrice, uint32_t inventoryType,
+                               uint32_t spellId, uint32_t spellTrigger, uint32_t startQuest) {
+    Writer packet;
+    packet.u32(entry);
+    packet.u32(cls); packet.u32(subclass); packet.u32(0);  // class, subclass, sound override
+    packet.cstr(name);
+    packet.cstr(""); packet.cstr(""); packet.cstr("");
+    packet.u32(987); packet.u32(3); packet.u32(0x11); packet.u32(0x22);
+    packet.u32(2);  // BuyCount
+    packet.u32(buyPrice); packet.u32(sellPrice); packet.u32(inventoryType);
+    packet.u32(0xFFFFFFFFu); packet.u32(0xFFFFFFFFu);  // allowable class / race
+    packet.u32(37); packet.u32(12); packet.u32(0); packet.u32(0);
+    for (int i = 0; i < 5; ++i) packet.u32(0);  // required spell / ranks / reputation
+    packet.u32(0); packet.u32(20); packet.u32(0);  // max count, stack, container slots
+    for (int i = 0; i < 20; ++i) packet.u32(0);  // ten stat pairs
+    for (int i = 0; i < 5; ++i) { packet.f32(0); packet.f32(0); packet.u32(0); }
+    for (int i = 0; i < 9; ++i) packet.u32(0);  // armor, resistances, delay, ammo
+    packet.f32(0);  // ranged range modifier
+    for (int i = 0; i < 5; ++i) {
+        packet.u32(i == 0 ? spellId : 0);
+        packet.u32(i == 0 ? spellTrigger : 0);
+        packet.u32(3); packet.u32(1200); packet.u32(8); packet.u32(2400);
+    }
+    packet.u32(1); packet.cstr("Test item description");
+    packet.u32(0); packet.u32(0); packet.u32(0);  // page text, language, material
+    packet.u32(startQuest); packet.u32(0xAABBCCDD);  // start quest, lock id
+    for (int i = 0; i < 5; ++i) packet.u32(0);  // material, sheath, random property, block, item set
+    packet.u32(0x12345678);  // max durability
+    return packet.b;
+}
+
 int main() {
-    {   // WotLK 3.3.5a has SoundOverrideSubclass before Name[4] and FlagsExtra after Flags.
+    {   // WotLK 3.3.5a BuyCount follows FlagsExtra; spell and quest fields must remain aligned after it.
         GameSession query;
-        Writer packet;
-        packet.u32(123456);
-        packet.u32(4); packet.u32(8); packet.u32(0);
-        packet.cstr("Pantalones de malla doble");
-        packet.cstr(""); packet.cstr(""); packet.cstr("");
-        packet.u32(987); packet.u32(3); packet.u32(0); packet.u32(0);
-        for (int i = 0; i < 17; ++i) packet.u32(0);  // price through container slots
-        for (int i = 0; i < 20; ++i) packet.u32(0);  // ten stat pairs
-        for (int i = 0; i < 5; ++i) { packet.f32(0); packet.f32(0); packet.u32(0); }
-        for (int i = 0; i < 9; ++i) packet.u32(0);  // armor, resistances, delay, ammo
-        packet.f32(0);
-        for (int i = 0; i < 5 * 6; ++i) packet.u32(0);
-        packet.u32(0); packet.cstr("");
-        for (int i = 0; i < 3 + 2 + 5 + 1; ++i) packet.u32(0);
-        query.handle(0x058, packet.b, 1);
-        const ItemInfo* info = query.itemInfoIfKnown(123456);
-        CHECK(info && info->name == "Pantalones de malla doble", "WotLK item name starts after SoundOverrideSubclass");
-        CHECK(info && info->subclass == 8 && info->quality == 3 && info->displayId == 987,
-              "subclass, display ID and quality use their exact WotLK offsets");
+        struct Fixture {
+            uint32_t entry, cls, subclass, buy, sell, inventoryType, spell, trigger, startQuest;
+            const char* name;
+        };
+        const Fixture fixtures[] = {
+            {6948, 0, 0, 1000, 250, 0, 8690, 0, 0, "Hearthstone"},
+            {118, 0, 1, 150, 35, 0, 439, 0, 0, "Minor Healing Potion"},
+            {117, 0, 5, 1, 0, 0, 433, 0, 0, "Tough Jerky"},
+            {1972, 12, 0, 25, 6, 0, 0, 0, 783, "Furlbrow's Deed"},
+            {16114, 12, 0, 30, 7, 0, 19938, 0, 0, "Foreman's Blackjack"},
+            {900001, 0, 0, 123, 45, 0, 90001, 5, 0, "Trigger five item"},
+        };
+        for (const Fixture& fixture : fixtures) {
+            Bytes packet = itemQueryResponse(fixture.entry, fixture.name, fixture.cls, fixture.subclass,
+                                             fixture.buy, fixture.sell, fixture.inventoryType,
+                                             fixture.spell, fixture.trigger, fixture.startQuest);
+            query.handle(0x058, packet, 1);
+            const ItemInfo* info = query.itemInfoIfKnown(fixture.entry);
+            CHECK(info && info->name == fixture.name, "%s name follows SoundOverrideSubclass", fixture.name);
+            CHECK(info && info->buyPrice == fixture.buy && info->sellPrice == fixture.sell &&
+                  info->inventoryType == fixture.inventoryType,
+                  "%s prices and inventoryType retain their WotLK offsets", fixture.name);
+            CHECK(info && info->spellId[0] == fixture.spell && info->spellTrigger[0] == fixture.trigger &&
+                  info->startQuest == fixture.startQuest,
+                  "%s spell and startQuest remain aligned", fixture.name);
+            CHECK(info && info->lockId == 0xAABBCCDD && info->maxDurability == 0x12345678,
+                  "%s fields following startQuest remain aligned", fixture.name);
+            CHECK(info && info->usable(), "%s usability is derived from its parsed item data", fixture.name);
+        }
     }
     GameSession s;
     const uint64_t me = 0x77, peon = 0xF130000027AC0001ull, chest = 0xF110000001230001ull;
@@ -87,13 +129,14 @@ int main() {
     create(chest, 5, false, 1234);
     s.objects.setSelf(me);
     s.spellNames.addSelfCast(433);   // food
-    auto item = [&](uint32_t entry, uint32_t spell) {
+    auto itemWithTrigger = [&](uint32_t entry, uint32_t spell, uint32_t trigger) {
         ItemInfo i;
         i.entry = entry;
         i.spellId[0] = spell;
-        i.spellTrigger[0] = 0;
+        i.spellTrigger[0] = trigger;
         s.testSetItemInfo(i);
     };
+    auto item = [&](uint32_t entry, uint32_t spell) { itemWithTrigger(entry, spell, 0); };
     item(16114, 19938);   // Foreman's Blackjack: Awaken Peon, needs the peon
     item(117, 433);       // bread: self
     item(6948, 8690);     // Hearthstone: self
@@ -134,6 +177,16 @@ int main() {
     s.useItem(hearthstone, 70);
     CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 255, 25, 8690, hearthstone.guid, 0),
           "Hearthstone (6948) -> spell 8690 and self target");
+
+    s.spellNames.addSelfCast(90001);
+    itemWithTrigger(900001, 90001, 5);
+    InvItem triggerFive;
+    triggerFive.bag = 255; triggerFive.slot = 26; triggerFive.entry = 900001;
+    triggerFive.guid = 0x4000000000001006ull;
+    sent.clear();
+    s.useItem(triggerFive, 75);
+    CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 255, 26, 90001, triggerFive.guid, 0),
+          "trigger 5 item -> CMSG_USE_ITEM with the selected spell");
 
     InvItem pouchItem;
     pouchItem.bag = 19; pouchItem.slot = 2; pouchItem.entry = 117; pouchItem.guid = 0x4000000000001004ull;

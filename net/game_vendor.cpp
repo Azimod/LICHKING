@@ -4,7 +4,7 @@
 //   CMSG_LIST_INVENTORY u64 vendor -> SMSG_LIST_INVENTORY: u64 vendor, u8 count, count x {u32 slot (visible rows, from 1),
 //     u32 item, u32 display, i32 max count (0xFFFFFFFF unlimited), u32 price, u32 max durability, u32 buy count, u32 extended cost};
 //     count 0 is followed by a u8 error (0 = "vendor has no inventory") (WorldSession::SendListInventory).
-//   CMSG_BUY_ITEM: u64 vendor, u32 item, u8 count (bundles of buy count), u8 0 (Player::BuyItemFromVendor);
+//   CMSG_BUY_ITEM: u64 vendor, u32 item, u32 vendor slot, u32 count, u8 0 (Player::BuyItemFromVendor);
 //     SMSG_BUY_ITEM: u64 vendor, u32 slot, u32 new stock, u32 bought; SMSG_BUY_FAILED: u64 vendor, u32 item, u8 BuyResult.
 //   CMSG_SELL_ITEM: u64 vendor, u64 item, u8 count (0 = the whole stack); success has no answer (the item goes to
 //     a buyback slot and the money field changes), SMSG_SELL_ITEM: u64 vendor, u64 item, u8 SellResult on failure.
@@ -72,13 +72,13 @@ void GameSession::openVendor(uint64_t npc, uint32_t nowMs) {
 bool GameSession::buyItem(size_t index, uint32_t count, uint32_t nowMs) {
     if (!vendor.open || index >= vendor.items.size() || count == 0) return false;
     const VendorItem& v = vendor.items[index];
-    if (count > 255) count = 255;
     if (!v.unlimited() && v.stock == 0) { fail("That item is sold out.", nowMs); return false; }
     if ((uint64_t)v.price * count > money()) { error("You don't have enough money.", Vocal::NotEnoughMoney, nowMs); return false; }
     Writer w;
     w.u64(vendor.npc);
     w.u32(v.entry);
-    w.u8((uint8_t)count);
+    w.u32(v.slot);
+    w.u32(count);
     w.u8(0);
     send(CMSG_BUY_ITEM, w.b, nowMs);
     return true;

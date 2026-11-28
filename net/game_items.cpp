@@ -117,6 +117,10 @@ void writeUseItemTarget(Writer& w, uint32_t mask, uint64_t targetGuid = 0) {
         w.packedGuid(targetGuid);
 }
 
+bool isUseItemSpellTrigger(uint32_t trigger) {
+    return trigger == 0 || trigger == 5;
+}
+
 const char* lootErrorText(uint8_t e) {
     switch (e) {
         case 0: return "You don't have permission to loot that corpse.";
@@ -317,7 +321,8 @@ std::vector<std::string> itemTooltip(const ItemInfo& i, const InvItem* it, const
     if (i.requiredLevel > 1) out.push_back("Requires Level " + std::to_string(i.requiredLevel));
     for (int k = 0; k < 5; ++k) {
         if (!i.spellId[k]) continue;
-        const char* how = i.spellTrigger[k] == 0 ? "Use: " : i.spellTrigger[k] == 1 ? "Equip: " : i.spellTrigger[k] == 2 ? "Chance on hit: " : "";
+        const char* how = isUseItemSpellTrigger(i.spellTrigger[k]) ? "Use: " :
+                          i.spellTrigger[k] == 1 ? "Equip: " : i.spellTrigger[k] == 2 ? "Chance on hit: " : "";
         if (!how[0]) continue;
         std::string what = desc ? desc->text(i.spellId[k]) : std::string();
         out.push_back(how + (what.empty() ? spells.name(i.spellId[k]) : what));
@@ -331,7 +336,7 @@ std::vector<std::string> itemTooltip(const ItemInfo& i, const InvItem* it, const
 bool ItemInfo::usable() const {
     if (startQuest) return true;           // "This item begins a quest": using it shows the quest (stage 5.15)
     for (int i = 0; i < 5; ++i)
-        if (spellId[i] && spellTrigger[i] == 0) return true;   // ITEM_SPELLTRIGGER_ON_USE
+        if (spellId[i] && isUseItemSpellTrigger(spellTrigger[i])) return true;
     return false;
 }
 
@@ -453,7 +458,7 @@ uint32_t GameSession::freeBagSlots() const {
 static uint32_t itemUseSpell(const ItemInfo* i) {
     if (!i) return 0;
     for (int k = 0; k < 5; ++k)
-        if (i->spellId[k] && i->spellTrigger[k] == 0) return i->spellId[k];
+        if (i->spellId[k] && isUseItemSpellTrigger(i->spellTrigger[k])) return i->spellId[k];
     return 0;
 }
 
@@ -471,7 +476,8 @@ uint32_t GameSession::itemOnItemSpell(uint32_t entry) const {
     const ItemInfo* i = itemInfoIfKnown(entry);
     if (!i) return 0;
     for (int k = 0; k < 5; ++k)
-        if (i->spellId[k] && i->spellTrigger[k] == 0 && spellNames.itemTarget(i->spellId[k])) return i->spellId[k];
+        if (i->spellId[k] && isUseItemSpellTrigger(i->spellTrigger[k]) && spellNames.itemTarget(i->spellId[k]))
+            return i->spellId[k];
     return 0;
 }
 
@@ -575,7 +581,7 @@ void GameSession::useItemOnItem(const InvItem& it, uint64_t itemGuid, uint32_t n
     uint32_t spell = 0;
     if (info)
         for (int k = 0; k < 5; ++k)
-            if (info->spellId[k] && info->spellTrigger[k] == 0 && spellNames.itemTarget(info->spellId[k])) {
+            if (info->spellId[k] && isUseItemSpellTrigger(info->spellTrigger[k]) && spellNames.itemTarget(info->spellId[k])) {
                 spell = info->spellId[k];
                 break;
             }
@@ -613,7 +619,8 @@ uint32_t GameSession::itemGroundSpell(uint32_t entry) const {
     const ItemInfo* i = itemInfoIfKnown(entry);
     if (!i) return 0;
     for (int k = 0; k < 5; ++k)
-        if (i->spellId[k] && i->spellTrigger[k] == 0 && spellNames.ground(i->spellId[k])) return i->spellId[k];
+        if (i->spellId[k] && isUseItemSpellTrigger(i->spellTrigger[k]) && spellNames.ground(i->spellId[k]))
+            return i->spellId[k];
     return 0;
 }
 
@@ -759,6 +766,7 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             i.quality = r.u32();
             i.flags = r.u32();
             r.u32();                            // flagsExtra
+            r.u32();                            // buyCount
             i.buyPrice = r.u32();
             i.sellPrice = r.u32();
             i.inventoryType = r.u32();

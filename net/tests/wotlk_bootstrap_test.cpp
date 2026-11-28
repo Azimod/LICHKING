@@ -461,12 +461,30 @@ int main() {
     Writer vendor;
     vendor.u64(0xF130000045000103ull);
     vendor.u8(1);
-    vendor.u32(1); vendor.u32(159); vendor.u32(1234); vendor.u32(0xFFFFFFFFu);
-    vendor.u32(25); vendor.u32(60); vendor.u32(5); vendor.u32(0xAABBCCDD);
+    vendor.u32(7); vendor.u32(159); vendor.u32(1234); vendor.u32(0xFFFFFFFFu);
+    vendor.u32(0); vendor.u32(60); vendor.u32(5); vendor.u32(0xAABBCCDD);
     assert(game.handle(0x19F, vendor.b, 2300));
     assert(game.vendor.open && game.vendor.items.size() == 1);
     assert(game.vendor.items[0].unlimited() && game.vendor.items[0].buyCount == 5 &&
-           game.vendor.items[0].extendedCost == 0xAABBCCDD);
+           game.vendor.items[0].extendedCost == 0xAABBCCDD && game.vendor.items[0].slot == 7);
+    std::vector<std::pair<uint16_t, Bytes>> vendorBuys;
+    game.tap = [&](uint32_t, int direction, uint16_t op, const Bytes& payload) {
+        if (direction == 1) {
+            sentOpcode = op;
+            sent = payload;
+            if (op == 0x1A2) vendorBuys.push_back({op, payload});
+        }
+    };
+    for (uint32_t count : {1u, 5u}) assert(game.buyItem(0, count, 2301 + count));
+    assert(vendorBuys.size() == 2);
+    const uint32_t expectedCounts[] = {1, 5};
+    for (size_t i = 0; i < vendorBuys.size(); ++i) {
+        assert(vendorBuys[i].first == 0x1A2 && vendorBuys[i].second.size() == 21);
+        Reader buy(vendorBuys[i].second);
+        assert(buy.u64() == 0xF130000045000103ull);
+        assert(buy.u32() == 159 && buy.u32() == 7 && buy.u32() == expectedCounts[i]);
+        assert(buy.u8() == 0 && !buy.bad && !buy.left());
+    }
 
     game.loot(0xF130000045000105ull, 2400);
     {
