@@ -192,6 +192,8 @@ void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
     questLogIds_.clear();
     questLogSeen_ = false;
     questLogHash_ = questLevel_ = statusRefreshMs_ = 0;
+    statusRefreshPending_ = statusRefreshIssued_ = false;
+    statusRefreshIssuedMs_ = 0;
     pendingItemLines_.clear();
     pendingSells_.clear();
     pendingRepair_ = PendingRepair();

@@ -181,12 +181,12 @@ class WorldTrade(WorldLife):
         if g == self.willem:
             s = self.slot_of(7)
             if 7 in self.done: return 0
-            if s < 0: return 5
-            return 4 if self.qcomplete[s] else 3
+            if s < 0: return 8
+            return 6 if self.qcomplete[s] else 5
         if g == self.mcbride:
-            return 5 if (33 not in self.qlog) else 3
+            return 8 if (33 not in self.qlog) else 5
         if g == self.poster:
-            return 5
+            return 8
         return 0
     def give_item(self, entry, count):
         g, blk = self.new_item(entry, count)
@@ -350,7 +350,7 @@ class WorldTrade(WorldLife):
             T["hello"] += 1
             if g != self.mcbride: self.err("QUESTGIVER_HELLO to someone else")
             b = struct.pack("<Q", g) + b"Greetings, $N. Northshire needs you.\0" + struct.pack("<II", 0, 0)
-            qs = [(33, 5), (783, 5)] if 33 not in self.qlog else [(33, 3), (783, 5)]
+            qs = [(33, 8), (783, 8)] if 33 not in self.qlog else [(33, 5), (783, 8)]
             b += bytes([len(qs)]) + b"".join(struct.pack("<IIIIB", q, ic, QUESTS[q][1], 0, 0) +
                                                 QUESTS[q][0].encode() + b"\0" for q, ic in qs)
             self.send(0x185, b)

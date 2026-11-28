@@ -17,6 +17,8 @@ g++ -std=c++20 $SAN -Wall -Wextra "$N/tests/factions_wire_test.cpp" $SRC -o "$OU
 "$OUT/factions_wire_test"
 g++ -std=c++20 $SAN -Wall -Wextra "$N/tests/wotlk_bootstrap_test.cpp" $SRC -o "$OUT/wotlk_bootstrap_test"
 "$OUT/wotlk_bootstrap_test"
+g++ -std=c++20 $SAN -Wall -Wextra "$N/tests/quest_mark_test.cpp" $SRC -o "$OUT/quest_mark_test"
+"$OUT/quest_mark_test"
 g++ -std=c++20 $SAN -Wall -Wextra "$N/tests/movement_wotlk_wire_test.cpp" "$N/movement.cpp" -o "$OUT/movement_wotlk_wire_test"
 "$OUT/movement_wotlk_wire_test"
 g++ -std=c++20 $SAN -Wall -Wextra "$N/tests/glyph_table_test.cpp" "$N/tables.cpp" -o "$OUT/glyph_table_test"
@@ -167,19 +169,19 @@ want = ["REACTIONS: Booty Bay Bruiser=Neutral/no Brother Danil=Friendly/no Defia
         "chat [client] You cannot attack that target", "MARKS: Willem ! McBride !",
         "AURAS: Well Fed slot 0 cancelable 1800s | Weakened Soul slot 32 debuff 0s | wolf: Rend x3 | wolf targets us",
         "cancel debuff sent 0, buff sent 1", "chat [client] You can't cancel that.", "AURAS NOW: 1 (Weakened Soul)",
-        'WILLEM GOSSIP: 1 quest(s), first 7 "Kobold Camp Cleanup" icon 5',
+        'WILLEM GOSSIP: 1 quest(s), first 7 "Kobold Camp Cleanup" icon 8',
         'DETAILS: 7 "Kobold Camp Cleanup" | Your first task, Testone, is clearing out the kobolds.|Be careful. | Kill 2 Kobold Vermin '
         'and bring a piece of Tough Wolf Meat to Deputy Willem. | choices: Draped Cloak Kobold Hunter Gloves | money 35c',
         "chat [client] Quest accepted: Kobold Camp Cleanup", 'LOG: slot 0 quest 7 "Kobold Camp Cleanup"',
         "chat [client] Kobold Vermin slain: 1/2", "chat [client] Kobold Vermin slain: 2/2", "chat [client] Tough Wolf Meat: 1/1",
         "chat [client] Kobold Camp Cleanup (Complete)",
-        "PROGRESS: Kobold Vermin slain: 2/2 | Tough Wolf Meat: 1/1 | (complete) | Willem now ?", "WILLEM GOSSIP 2: quest 7 icon 4",
+        "PROGRESS: Kobold Vermin slain: 2/2 | Tough Wolf Meat: 1/1 | (complete) | Willem now ?", "WILLEM GOSSIP 2: quest 7 icon 6",
         'REQUEST ITEMS: "Do you have the meat, Testone?" wants Tough Wolf Meat x1, completable 1',
         'OFFER REWARD: "Well done, Testone. Take one of these." 2 choices, money 35c',
         "chat [client] Kobold Camp Cleanup completed. 120 xp. 35c.", "chat [client] Reputation with Stormwind increased by 250.",
         "chat [client] You are now Friendly with Booty Bay.",
         "REPUTATION: Booty Bay Friendly 3500 | Defias Brotherhood Hated -42000 at war | Stormwind Friendly 3250 | Bruiser now Friendly/no",
-        'MCBRIDE LIST: "Greetings, Testone. Northshire needs you." | 33 Wolves Across the Border (5) | 783 A Threat Within (5) |',
+        'MCBRIDE LIST: "Greetings, Testone. Northshire needs you." | 33 Wolves Across the Border (8) | 783 A Threat Within (8) |',
         "DECLINE: A Threat Within", "ABANDON: slot 0 quest 33", 'DANIL GOSSIP: option 0 "Let me browse your goods." icon 1',
         "VENDOR: repair 1 | 1 Refreshing Spring Water 25c x5 stock - | 2 Small Throwing Knife 15c x1 stock 2 | "
         "3 Gilded Ceremonial Blade 100g 0s 0c x1 stock - | money 15s 35c",
@@ -199,7 +201,8 @@ missing = [w for w in want if w not in log]
 ok = (not r["errors"] and not missing and "TIMED OUT" not in log and T["attack_swings"] == 0
       and T["quest_flow"] == [["query", 7], ["accept", 7], ["complete", 7], ["reward?", 7], ["choose", 7, 1], ["query", 783],
                               ["query", 33], ["accept", 33]]
-      and T["status_answers"][:3] == [5, 3, 4] and T["hello"] == 2 and T["cancels"] == 2 and T["removed"] == [[0, 33]]
+      and T["status_answers"][:3] == [8, 6, 0] and T["status_queries"].get("willem", 0) >= 3
+      and T["hello"] == 2 and T["cancels"] == 2 and T["removed"] == [[0, 33]]
       and T["buys"] == [[159, 1], [2947, 1], [2947, 1]] and T["sells"] == [[2589, 0], [38, 0]] and T["buybacks"] == [69]
       and T["repairs"] == [0] and T["money_end"] == 1455 and sorted(T["quest_queries"]) == [7, 33] and "failed 0" in rep
       and T["trained"] == [7380] and T["trainer_lists"] == 2 and T["binder"] == 1 and T["aura_cancels"] == [1127]

@@ -243,7 +243,10 @@ const char* GameSession::useVerb(const WorldObject& o) const {
     if (!spiritHealer && (hostileToPlayer(o) || (uint8_t)reactionOf(o) < (uint8_t)Rank::Neutral)) return nullptr;
     if (ghost) return (f & kNpcSpiritHealer) ? "Talk" : nullptr;
     uint32_t qs = questGiverStatus(o.guid);
-    if (qs == QuestMark::Available || qs == QuestMark::RewardRep || qs == QuestMark::Reward2 || qs == QuestMark::RewardOld) return "Quest";
+    if (qs == QuestMark::LowLevelAvailable || qs == QuestMark::LowLevelRewardRep ||
+        qs == QuestMark::LowLevelAvailableRep || qs == QuestMark::RewardRep ||
+        qs == QuestMark::AvailableRep || qs == QuestMark::Available ||
+        qs == QuestMark::Reward2 || qs == QuestMark::Reward) return "Quest";
     if ((f & kNpcVendor) && !(f & kNpcGossip)) return "Buy";
     if ((f & kNpcTrainer) && !(f & kNpcGossip)) return "Train";
     if ((f & kNpcBanker) && !(f & kNpcGossip)) return "Bank";

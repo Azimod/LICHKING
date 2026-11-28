@@ -47,6 +47,7 @@ constexpr uint32_t kNpcQuestGiver = 0x2;
 constexpr float kStatusRange = 60.0f;          // ask quest givers this close for their mark
 constexpr uint32_t kStatusPerUpdate = 4, kQuestQueriesPerUpdate = 4;
 constexpr uint32_t kStatusRefreshMs = 60000;
+constexpr uint32_t kStatusRefreshThrottleMs = 5000;  // coalesce rapid objective updates into one nearby-NPC refresh
 
 const char* invalidText(uint32_t r) {
     switch (r) {
@@ -104,13 +105,22 @@ std::string expandText(const std::string& s, const std::string& name) {
 
 const char* questMarkGlyph(uint32_t st) {
     switch (st) {
-        case QuestMark::Available: case QuestMark::Unavailable: return "!";
-        case QuestMark::Incomplete: case QuestMark::RewardRep: case QuestMark::RewardOld: case QuestMark::Reward2: return "?";
+        case QuestMark::LowLevelAvailable: case QuestMark::LowLevelAvailableRep:
+        case QuestMark::AvailableRep: case QuestMark::Available: return "!";
+        case QuestMark::LowLevelRewardRep: case QuestMark::Incomplete: case QuestMark::RewardRep:
+        case QuestMark::Reward2: case QuestMark::Reward: return "?";
         default: return "";
     }
 }
 
-bool questMarkGrey(uint32_t st) { return st == QuestMark::Unavailable || st == QuestMark::Incomplete; }
+bool questMarkGrey(uint32_t st) {
+    return st == QuestMark::LowLevelAvailable || st == QuestMark::LowLevelRewardRep ||
+           st == QuestMark::LowLevelAvailableRep || st == QuestMark::Incomplete;
+}
+
+void GameSession::invalidateQuestStatuses() {
+    statusRefreshPending_ = true;
+}
 
 uint32_t GameSession::questGiverStatus(uint64_t guid) const {
     auto it = questStatus_.find(guid);
@@ -232,6 +242,7 @@ void GameSession::abandonQuest(uint8_t slot, uint32_t nowMs) {
     Writer w;
     w.u8(slot);
     send(CMSG_QUESTLOG_REMOVE_QUEST, w.b, nowMs);
+    invalidateQuestStatuses();
 }
 
 // ------------------------------------------------------------------ the quest giver
@@ -261,6 +272,7 @@ void GameSession::acceptQuest(uint32_t nowMs) {
     w.u32(0);   // StartCheat
     send(CMSG_QUESTGIVER_ACCEPT_QUEST, w.b, nowMs);
     questDialog = QuestDialog();
+    invalidateQuestStatuses();
 }
 
 void GameSession::continueQuest(uint32_t nowMs) {
@@ -301,7 +313,8 @@ void GameSession::updateQuests(uint32_t nowMs) {
     uint32_t h = 2166136261u;
     for (const QuestLogEntry& e : log) h = (h ^ e.id ^ ((uint32_t)e.complete << 31) ^ ((uint32_t)e.failed << 30)) * 16777619u;
     uint32_t lvl = me ? me->level() : 0;
-    if (h != questLogHash_ || lvl != questLevel_ || nowMs - statusRefreshMs_ > kStatusRefreshMs) {
+    const bool logChanged = h != questLogHash_ || lvl != questLevel_;
+    if (logChanged || nowMs - statusRefreshMs_ > kStatusRefreshMs) {
         if (me && (h != questLogHash_) && questLogSeen_) {   // accepted / dropped quests
             for (const QuestLogEntry& e : log)
                 if (!questLogIds_.count(e.id)) {
@@ -318,7 +331,15 @@ void GameSession::updateQuests(uint32_t nowMs) {
         questLogHash_ = h;
         questLevel_ = lvl;
         statusRefreshMs_ = nowMs ? nowMs : 1;
+        if (logChanged) invalidateQuestStatuses();
+        else statusAskedMs_.clear();
+    }
+    if (statusRefreshPending_ &&
+        (!statusRefreshIssued_ || nowMs - statusRefreshIssuedMs_ >= kStatusRefreshThrottleMs)) {
         statusAskedMs_.clear();
+        statusRefreshPending_ = false;
+        statusRefreshIssued_ = true;
+        statusRefreshIssuedMs_ = nowMs;
     }
     for (const QuestLogEntry& e : log) questInfo(e.id);   // titles and objectives for the log
     // quest giver marks of the NPCs around us
@@ -530,6 +551,7 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             uint32_t q = r.u32(), why = r.u32();
             if (r.bad) return true;
             fail(questTitle(q) + " failed: " + invalidText(why), nowMs);
+            invalidateQuestStatuses();
             return true;
         }
         case SMSG_QUESTGIVER_QUEST_COMPLETE: {
@@ -546,7 +568,7 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             addLocal(t, nowMs);
             if (xp) xpGained += xp;
             questDialog = QuestDialog();
-            statusAskedMs_.clear();
+            invalidateQuestStatuses();
             return true;
         }
         case SMSG_QUESTLOG_FULL:
@@ -556,6 +578,7 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             uint32_t q = r.u32();
             if (r.bad) return true;
             fail(questTitle(q) + (op == SMSG_QUESTUPDATE_FAILED ? " failed." : " failed: out of time."), nowMs);
+            invalidateQuestStatuses();
             return true;
         }
         case SMSG_QUESTUPDATE_COMPLETE: {
@@ -563,7 +586,7 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             if (r.bad) return true;
             ++questUpdates;
             notice(questTitle(q) + " (Complete)", nowMs);
-            statusAskedMs_.clear();
+            invalidateQuestStatuses();
             return true;
         }
         case SMSG_QUESTUPDATE_ADD_KILL: {
@@ -571,6 +594,7 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             r.u64();
             if (r.bad) return true;
             ++questUpdates;
+            invalidateQuestStatuses();
             sound("questupdate");
             std::string what;
             if (const QuestInfo* qi = questInfoIfKnown(q))
@@ -589,6 +613,7 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             r.u32();
             if (r.bad) return true;
             ++questUpdates;
+            invalidateQuestStatuses();
             itemInfo(item);
             PendingItemLine pl;
             pl.item = item;

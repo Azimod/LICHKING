@@ -282,7 +282,7 @@ struct GossipMenu {
     uint32_t menuId = 0, textId = 0;
     std::string text;                   // from SMSG_NPC_TEXT_UPDATE (asked for automatically)
     std::vector<GossipOption> options;
-    std::vector<GossipQuest> quests;    // icon = QuestMark (5 available, 3 incomplete, 4 completable ...)
+    std::vector<GossipQuest> quests;    // icon = QuestMark (8 available, 5 incomplete, 6 completable ...)
 };
 
 // ---------------------------------------------------------------- vendors (stage 5.13)
@@ -318,10 +318,10 @@ struct BuybackItem { uint32_t slot = 0; uint64_t guid = 0; uint32_t entry = 0, c
 // ---------------------------------------------------------------- quests (stage 5.14)
 // Quest giver marks (SMSG_QUESTGIVER_STATUS, WotLK DialogStatus).
 namespace QuestMark {
-enum : uint8_t { None = 0, Unavailable = 1, Chat = 2, Incomplete = 3, RewardRep = 4, Available = 5, RewardOld = 6,
-                 Reward2 = 7 };
+enum : uint8_t { None = 0, Unavailable = 1, LowLevelAvailable = 2, LowLevelRewardRep = 3, LowLevelAvailableRep = 4,
+                 Incomplete = 5, RewardRep = 6, AvailableRep = 7, Available = 8, Reward2 = 9, Reward = 10 };
 }
-const char* questMarkGlyph(uint32_t status);     // "!" "?" or ""; grey (unavailable / incomplete) is up to the caller
+const char* questMarkGlyph(uint32_t status);     // "!" "?" or ""
 bool questMarkGrey(uint32_t status);
 struct QuestItemLine { uint32_t item = 0, count = 0, displayId = 0; };
 // The quest giver's window: a list of quests, the details of one (accept), what it wants (continue) or the reward.
@@ -1234,6 +1234,7 @@ private:
     bool handleGroup(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     bool handleQuests(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     void updateQuests(uint32_t nowMs);                // status queries, quest queries, closing windows far away
+    void invalidateQuestStatuses();
     std::unordered_map<uint64_t, uint32_t> questStatus_;
     std::unordered_map<uint64_t, uint32_t> statusAskedMs_;
     std::unordered_map<uint32_t, QuestInfo> quests_;
@@ -1242,6 +1243,8 @@ private:
     std::unordered_set<uint32_t> questWanted_, questLogIds_;
     bool questLogSeen_ = false;
     uint32_t questLogHash_ = 0, questLevel_ = 0, statusRefreshMs_ = 0;
+    bool statusRefreshPending_ = false, statusRefreshIssued_ = false;
+    uint32_t statusRefreshIssuedMs_ = 0;
     // SMSG_QUESTUPDATE_ADD_ITEM comes before the item itself: the "x/y" line waits until the bags show it
     struct PendingItemLine { uint32_t item = 0, ms = 0, before = 0, need = 0; };
     std::vector<PendingItemLine> pendingItemLines_;
