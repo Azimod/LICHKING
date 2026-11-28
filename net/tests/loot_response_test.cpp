@@ -1,5 +1,6 @@
 // SMSG_LOOT_RESPONSE (3.3.5a): owner-loot eligibility and regular/quest item alignment.
 #include <cstdio>
+#include <algorithm>
 #include <vector>
 
 #include "../game.hpp"
@@ -64,6 +65,33 @@ int main() {
         CHECK(out[1].first == 0x108 && out[1].second.size() == 1 && out[1].second[0] == 2,
               "quest item keeps its original loot slot");
     }
+
+    out.clear();
+    s.mover.setGuid(0x77);
+    s.mover.reset(0, 0, 0, 0, 1200);
+    s.mover.update(MoveFlag::Forward, 1, 0, 0, 0, 1200);
+    s.update(1200);
+    CHECK(!s.lootWindow.open && s.lootOpen() == 0,
+          "movement closes the loot window and clears the loot GUID");
+    CHECK(std::count_if(out.begin(), out.end(), [](const auto& p) { return p.first == 0x15F; }) == 1 &&
+          std::find_if(out.begin(), out.end(), [](const auto& p) { return p.first == 0x15F; })->second.size() == 8,
+          "movement sends CMSG_LOOT_RELEASE with the corpse GUID");
+
+    Writer jumpPacket;
+    jumpPacket.u64(corpse);
+    jumpPacket.u8(1);
+    jumpPacket.u32(0);
+    jumpPacket.u8(0);
+    s.handle(0x160, jumpPacket.b, 1300);
+    s.mover.update(0, 1, 0, 0, 0, 1300);
+    s.update(1300);
+    out.clear();
+    s.mover.jump(1310);
+    s.update(1310);
+    CHECK(!s.lootWindow.open && s.lootOpen() == 0,
+          "jump closes the loot window");
+    CHECK(std::count_if(out.begin(), out.end(), [](const auto& p) { return p.first == 0x15F; }) == 1,
+          "jump sends CMSG_LOOT_RELEASE");
 
     std::printf("LOOT RESPONSE: %d checks, %d failed -> %s\n",
                 g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");

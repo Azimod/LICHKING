@@ -537,9 +537,11 @@ void GameSession::takeLoot(size_t index, uint32_t nowMs) {
 void GameSession::closeLoot(uint32_t nowMs) {
     if (!lootGuid_) { lootWindow = LootWindow(); return; }
     Writer w;
-    w.u64(lootGuid_);
+    const uint64_t guid = lootGuid_;
+    w.u64(guid);
     send(CMSG_LOOT_RELEASE, w.b, nowMs);
-    lootWindow.open = false;   // the release answer clears lootGuid_
+    lootGuid_ = 0;
+    lootWindow.open = false;
 }
 
 void GameSession::takeAllLoot(uint32_t nowMs) {

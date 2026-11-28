@@ -185,6 +185,8 @@ struct CastState {
     uint32_t spell = 0, startMs = 0, durMs = 0;   // durMs 0 = instant / unknown
     uint64_t target = 0;                           // SpellCastTargets unit / object (0 = itself / the ground)
     bool predicted = false;                        // 6.64: started by us on send (cast time from spells.txt), not yet confirmed by SMSG_SPELL_START
+    bool channel = false;                          // SPELL_CHANNEL_START: movement does not cancel a normal channel
+    bool restoration = false;                      // food/drink or another restoration cast: movement cancels it
 };
 
 // ---------------------------------------------------------------- items (stage 5.10)

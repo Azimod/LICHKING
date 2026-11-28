@@ -319,6 +319,13 @@ void GameSession::predictCast(uint32_t spell, uint64_t target, uint32_t nowMs) {
     cast.target = target;
     cast.durMs = spellNames.castMs(spell);
     cast.predicted = cast.durMs != 0;
+    const std::string name = spellNames.name(spell);
+    cast.restoration = name.find("Drink") != std::string::npos ||
+                       name.find("drink") != std::string::npos ||
+                       name.find("Food") != std::string::npos ||
+                       name.find("food") != std::string::npos ||
+                       name.find("Eating") != std::string::npos ||
+                       name.find("Drinking") != std::string::npos;
 }
 
 bool GameSession::castsOnSelf(uint32_t spell) const {
@@ -478,6 +485,7 @@ bool GameSession::castSpellAt(uint32_t spell, const float pos[3], uint32_t nowMs
 void GameSession::cancelCast(uint32_t nowMs) {
     if (!cast.active) return;
     Writer w;
+    w.u32(0);     // cast count / sequence, aligned with the 3.3.5a packet builder
     w.u32(cast.spell);
     send(CMSG_CANCEL_CAST, w.b, nowMs);
     cast = CastState();

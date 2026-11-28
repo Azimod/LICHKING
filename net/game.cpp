@@ -254,6 +254,18 @@ void GameSession::send(uint16_t op, const Bytes& data, uint32_t nowMs) {
 
 void GameSession::update(uint32_t nowMs) {
     now_ = nowMs;
+    const uint32_t positionalFlags = (uint32_t)MoveFlag::MaskMoving |
+                                      (uint32_t)MoveFlag::Jumping |
+                                      (uint32_t)MoveFlag::FallingFar;
+    if (mover.info().flags & positionalFlags) {
+        if (cast.active && cast.durMs != 0) {
+            bool channel = cast.channel;
+            if (const WorldObject* me = selfObject())
+                channel = channel || me->field(UF::UNIT_CHANNEL_SPELL) != 0;
+            if (!channel || cast.restoration) cancelCast(nowMs);
+        }
+        if (lootWindow.open) closeLoot(nowMs);
+    }
     for (OutPacket& p : mover.queue()) send(p.opcode, p.data, nowMs);
     mover.queue().clear();
     sendQueries(nowMs);

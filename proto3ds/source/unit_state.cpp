@@ -134,7 +134,8 @@ void fillUnitState(GameSession& g, const WorldObject& o, uint32_t nowMs, Creatur
     c.loopAnim = (uint16_t)g.emotes.anim(o.emoteState());
     c.emoteAnim = (uint16_t)g.emotes.anim(o.emote);
     c.emoteMs = o.emoteMs;
-    c.looting = self && g.lootWindow.open;
+    c.looting = self && g.lootWindow.open &&
+                !(c.moveFlags & (MoveFlag::MaskMoving | MoveFlag::Jumping | MoveFlag::FallingFar));
     uint32_t cls = 0, sub = 0;
     c.weapon = itemOf(g, o, 15, &cls, &sub) ? weaponFromSubclass(cls, sub) : CreatureWeapon::Unarmed;
     c.swingMs = o.swingMs;

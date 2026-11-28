@@ -1,6 +1,7 @@
 // castpredict_test — 6.64: our cast bar and animation start on send (cast time from spells.txt "@cast"), the server's
 // SMSG_SPELL_START only confirms (start moves half a round trip later), failures roll the prediction back.
 #include <cstdio>
+#include <algorithm>
 #include <cstring>
 
 #include "../game.hpp"
@@ -13,6 +14,12 @@ static int g_fail = 0, g_ok = 0;
 int main() {
     GameSession s;
     const uint64_t me = 0x77;
+    std::vector<std::pair<uint16_t, Bytes>> out;
+    s.tap = [&](uint32_t, int dir, uint16_t op, const Bytes& data) {
+        if (dir == 1) out.push_back({op, data});
+    };
+    s.mover.setGuid(me);
+    s.mover.reset(0, 0, 0, 0, 10000);
     {
         Writer w;
         w.u32(1); w.u8(2); w.packedGuid(me); w.u8(4);
@@ -55,6 +62,46 @@ int main() {
     s.spells.push_back(78);
     s.castSpell(78, 40000);
     CHECK(s.cast.active && s.cast.durMs == 0 && !s.cast.predicted, "instant: no predicted duration");
+    s.mover.update(MoveFlag::Forward, 1, 0, 0, 0, 40100);
+    s.update(40100);
+    CHECK(s.cast.active && std::none_of(out.begin(), out.end(),
+          [](const auto& p) { return p.first == 0x12F; }), "instant spell is not cancelled by movement");
+
+    s.mover.update(0, 1, 0, 0, 0, 40200);
+    s.update(40200);
+    s.castSpell(133, 41000);
+    CHECK(s.cast.active, "timed cast starts for movement cancellation");
+    s.mover.update(MoveFlag::Forward, 2, 0, 0, 0, 41100);
+    s.update(41100);
+    CHECK(!s.cast.active, "timed cast is cleared by movement");
+    CHECK(std::count_if(out.begin(), out.end(), [](const auto& p) { return p.first == 0x12F; }) == 1,
+          "timed cast sends CMSG_CANCEL_CAST once");
+    const auto cancel = std::find_if(out.begin(), out.end(), [](const auto& p) { return p.first == 0x12F; });
+    CHECK(cancel != out.end() && cancel->second.size() == 8 &&
+          Reader(cancel->second).u32() == 0 && cancel->second.size() == 8,
+          "CMSG_CANCEL_CAST uses cast-count plus spell-id payload");
+
+    s.cast = CastState();
+    s.cast.active = true;
+    s.cast.spell = 133;
+    s.cast.startMs = 42000;
+    s.cast.durMs = 3500;
+    s.cast.channel = true;
+    s.mover.update(MoveFlag::Forward, 3, 0, 0, 0, 42100);
+    s.update(42100);
+    CHECK(s.cast.active, "normal channel cast is retained while moving");
+
+    s.cast = CastState();
+    s.cast.active = true;
+    s.cast.spell = 433;
+    s.cast.startMs = 43000;
+    s.cast.durMs = 3500;
+    s.cast.restoration = true;
+    s.mover.jump(43100);
+    s.update(43100);
+    CHECK(!s.cast.active, "restoration cast is cancelled by jump");
+    CHECK(std::count_if(out.begin(), out.end(), [](const auto& p) { return p.first == 0x12F; }) >= 2,
+          "restoration cast sends CMSG_CANCEL_CAST");
     std::printf("CASTPREDICT: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
     return g_fail ? 1 : 0;
 }
