@@ -127,6 +127,11 @@ uint32_t GameSession::questGiverStatus(uint64_t guid) const {
     return it == questStatus_.end() ? 0 : it->second;
 }
 
+const QuestPoiQuest* GameSession::questPoiQuest(uint32_t questId) const {
+    auto it = questPoiQuests_.find(questId);
+    return it == questPoiQuests_.end() ? nullptr : &it->second;
+}
+
 // ------------------------------------------------------------------ the quest log
 std::vector<QuestLogEntry> GameSession::questLog() const {
     std::vector<QuestLogEntry> out;
@@ -341,6 +346,15 @@ void GameSession::updateQuests(uint32_t nowMs) {
         statusRefreshIssued_ = true;
         statusRefreshIssuedMs_ = nowMs;
     }
+    std::vector<uint32_t> activeQuestIds;
+    activeQuestIds.reserve(log.size());
+    for (const QuestLogEntry& e : log) activeQuestIds.push_back(e.id);
+    QuestPoiQuery poiQuery = makeQuestPoiQuery(activeQuestIds, questPoiQueryIds_);
+    questPoiQueryIds_ = std::move(poiQuery.questIds);
+    if (poiQuery.changed) {
+        questPoiQuests_.clear();
+        if (!poiQuery.payload.empty()) send(QuestPoiWire::CMSG_QUEST_POI_QUERY, poiQuery.payload, nowMs);
+    }
     for (const QuestLogEntry& e : log) questInfo(e.id);   // titles and objectives for the log
     // quest giver marks of the NPCs around us
     uint32_t sent = 0;
@@ -408,6 +422,15 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             uint32_t st = r.u8();
             if (r.bad) return true;
             questStatus_[g] = st;
+            return true;
+        }
+        case QuestPoiWire::SMSG_QUEST_POI_QUERY_RESPONSE: {
+            QuestPoiResponse response;
+            if (!parseQuestPoiResponse(data.data(), data.size(), &response)) return true;
+            for (QuestPoiQuest& quest : response.quests) {
+                if (!std::binary_search(questPoiQueryIds_.begin(), questPoiQueryIds_.end(), quest.questId)) continue;
+                questPoiQuests_[quest.questId] = std::move(quest);
+            }
             return true;
         }
         case SMSG_QUESTGIVER_QUEST_LIST: {

@@ -17,6 +17,7 @@
 #include "client.hpp"
 #include "factions.hpp"
 #include "objects.hpp"
+#include "quest_poi.hpp"
 #include "tables.hpp"
 
 namespace w3n {
@@ -991,6 +992,7 @@ public:
     // ---- quests (stage 5.14)
     QuestDialog questDialog;
     uint32_t questGiverStatus(uint64_t guid) const;    // QuestMark (0 = none / not asked yet)
+    const QuestPoiQuest* questPoiQuest(uint32_t questId) const;
     void questHello(uint64_t npc, uint32_t nowMs);      // CMSG_QUESTGIVER_HELLO (quest givers without gossip)
     // A quest from a list (gossip or quest giver): active ones (in the log) ask for completion, others for details.
     void chooseQuest(uint64_t npc, const GossipQuest& q, uint32_t nowMs);
@@ -1238,6 +1240,8 @@ private:
     std::unordered_map<uint64_t, uint32_t> questStatus_;
     std::unordered_map<uint64_t, uint32_t> statusAskedMs_;
     std::unordered_map<uint32_t, QuestInfo> quests_;
+    std::unordered_map<uint32_t, QuestPoiQuest> questPoiQuests_;
+    std::vector<uint32_t> questPoiQueryIds_;
     std::unordered_map<uint32_t, std::string> questTitles_;   // from the quest givers' windows
     std::unordered_set<uint32_t> questAsked_;
     std::unordered_set<uint32_t> questWanted_, questLogIds_;

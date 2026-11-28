@@ -189,6 +189,8 @@ void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
     statusAskedMs_.clear();
     questAsked_.clear();      // the quest cache (quests_) survives: static data
     questWanted_.clear();
+    questPoiQuests_.clear();
+    questPoiQueryIds_.clear();
     questLogIds_.clear();
     questLogSeen_ = false;
     questLogHash_ = questLevel_ = statusRefreshMs_ = 0;

@@ -373,14 +373,14 @@ private:
     // Quests tab: 0 log, 1 one quest, 2 reputation
     int logView_ = 0, logSel_ = 0;
     questwatch::Watch watch_;          // 6.63: the followed quests (up to five): the Map tab's areas, the top screen's tracker
-    questdb::Db qdb_;                  // 6.63: where the objectives are (questdb.bin), opened on first use
+    questdb::Db qdb_;                  // fallback objective/end locations when the server has no POIs
     bool qdbTried_ = false, watchLoaded_ = false;
     uint32_t watchReadyMs_ = 0;
     std::vector<uint32_t> logIds_;
     void syncWatch(w3n::GameSession& g, const Input& in);
     struct QuestAreas { uint32_t id; bool ok; questdb::Quest q; };
     std::vector<QuestAreas> qareas_;
-    const questdb::Quest* questAreas(uint32_t id);
+    const questdb::Quest* questAreas(uint32_t id);  // consulted only when this quest has no server POIs
     // 7.04: the zone map under a world point of a continent: by the terrain's areas (its shape) when the client knows them,
     // else the smallest WorldMapArea rectangle; *shape = the zone id the terrain gave (0: the rectangle decided)
     ui::MapView zoneUnder(const Input& in, uint32_t mapId, float wx, float wy, uint32_t* shape) const;   // the quest's places from qdb_ (cached); nullptr: not in the database

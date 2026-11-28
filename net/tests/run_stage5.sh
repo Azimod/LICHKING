@@ -19,6 +19,8 @@ g++ -std=c++20 $SAN -Wall -Wextra "$N/tests/wotlk_bootstrap_test.cpp" $SRC -o "$
 "$OUT/wotlk_bootstrap_test"
 g++ -std=c++20 $SAN -Wall -Wextra "$N/tests/quest_mark_test.cpp" $SRC -o "$OUT/quest_mark_test"
 "$OUT/quest_mark_test"
+g++ -std=c++20 $SAN -Wall -Wextra "$N/tests/quest_poi_wire_test.cpp" -o "$OUT/quest_poi_wire_test"
+"$OUT/quest_poi_wire_test"
 g++ -std=c++20 $SAN -Wall -Wextra "$N/tests/movement_wotlk_wire_test.cpp" "$N/movement.cpp" -o "$OUT/movement_wotlk_wire_test"
 "$OUT/movement_wotlk_wire_test"
 g++ -std=c++20 $SAN -Wall -Wextra "$N/tests/glyph_table_test.cpp" "$N/tables.cpp" -o "$OUT/glyph_table_test"

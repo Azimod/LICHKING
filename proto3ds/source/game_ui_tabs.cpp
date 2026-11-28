@@ -355,16 +355,59 @@ void GameUi::drawMap(w3n::GameSession& g, const Input& in) {
                 list_.rect(cx - hw, cy + dy, 2 * hw + 1, 2, col);
             }
         };
+        auto fillPolygon = [&](const std::vector<std::pair<int, int>>& points, uint32_t col) {
+            if (points.size() < 3) return;
+            int minY = points.front().second, maxY = points.front().second;
+            for (const auto& p : points) {
+                minY = std::min(minY, p.second);
+                maxY = std::max(maxY, p.second);
+            }
+            minY = std::max(minY, my);
+            maxY = std::min(maxY, my + mh - 1);
+            std::vector<double> crossings;
+            crossings.reserve(points.size());
+            for (int y = minY; y <= maxY; ++y) {
+                const double scanY = y + 0.5;
+                crossings.clear();
+                for (size_t i = 0, j = points.size() - 1; i < points.size(); j = i++) {
+                    const auto& a = points[j];
+                    const auto& b = points[i];
+                    if ((a.second <= scanY && b.second > scanY) ||
+                        (b.second <= scanY && a.second > scanY)) {
+                        crossings.push_back(a.first + (scanY - a.second) *
+                            (static_cast<double>(b.first) - a.first) /
+                            (static_cast<double>(b.second) - a.second));
+                    }
+                }
+                std::sort(crossings.begin(), crossings.end());
+                for (size_t i = 0; i + 1 < crossings.size(); i += 2) {
+                    const double left = std::max<double>(mx, std::ceil(crossings[i] - 0.5));
+                    const double right = std::min<double>(mx + mw - 1, std::floor(crossings[i + 1] - 0.5));
+                    if (left <= right) list_.rect(static_cast<int>(left), y, static_cast<int>(right - left + 1), 1, col);
+                }
+            }
+        };
         int drawn = 0;
         for (uint32_t qid : watch_.ids()) {
-            const questdb::Quest* qd = questAreas(qid);
-            if (!qd) continue;
+            const w3n::QuestPoiQuest* serverPois = g.questPoiQuest(qid);
+            const bool useServerPois = serverPois && !serverPois->pois.empty();
+            const questdb::Quest* qd = useServerPois ? nullptr : questAreas(qid);
+            if (!useServerPois && !qd) continue;
             const int slot = watch_.slot(qid);
             const w3n::QuestLogEntry* le = nullptr;
             std::vector<w3n::QuestLogEntry> log = g.questLog();
             for (const w3n::QuestLogEntry& e : log) if (e.id == qid) { le = &e; break; }
             if (!le) continue;
             const w3n::QuestInfo* qi = g.questInfoIfKnown(qid);
+            auto serverObjectiveDone = [&](int32_t objectiveIndex) {
+                if (le->complete || le->failed) return true;
+                if (!qi || objectiveIndex < 0 || objectiveIndex >= 4) return false;
+                const w3n::QuestInfo::Objective& objective = qi->obj[objectiveIndex];
+                if (objective.item && objective.itemCount)
+                    return g.itemCount(objective.item) >= objective.itemCount;
+                return objective.creatureOrGo && objective.count &&
+                       le->kills[objectiveIndex] >= objective.count;
+            };
             // which of the quest's own objectives (server slots 0..3) is this Questie objective, and is it done. By id first; when the ids
             // differ (a kill credit of another creature, a variant of the object) by position among the objectives of the same kind
             // (6.76: before, an objective that was not found by id counted as not done - so a finished stage kept its areas on the map)
@@ -399,22 +442,56 @@ void GameUi::drawMap(w3n::GameSession& g, const Input& in) {
                 if (ob.kind == questdb::kItem) return g.itemCount(so.item) >= so.itemCount;
                 return le->kills[slotOf] >= so.count;
             };
-            auto markAt = [&](const questdb::Pt& p, const char* glyph, uint32_t col) {
-                float wx, wy; int sx, sy;
-                if (qd->world) {   // version 2: the world position itself
-                    if (p.area != in.mapId) return;
+            auto markWorld = [&](float wx, float wy, const char* glyph, uint32_t col) {
+                int sx, sy;
+                if (toScreen(wx, wy, &sx, &sy)) { list_.rect(sx - 5, sy - 5, 11, 11, hudRgba(0, 0, 0, 170)); list_.textCentered(sx, sy - 6, glyph, col, true, Font::Normal); }
+            };
+            if (useServerPois) {
+                for (const w3n::QuestPoi& poi : serverPois->pois) {
+                    if (poi.mapId != in.mapId || !poi.hasPosition) continue;
+                    if (mv.ok() && mv.m->mapId != in.mapId) continue;
+                    if (std::fabs(poi.x) > 1000000.0f || std::fabs(poi.y) > 1000000.0f) continue;
+                    if (poi.objectiveIndex == -1) {
+                        const uint32_t color = w3n::questPoiEndpointIsReward(le->complete, le->failed) ? kGold : kGrey;
+                        markWorld(poi.x, poi.y, "?", color);
+                        continue;
+                    }
+                    if (poi.objectiveIndex < 0 || serverObjectiveDone(poi.objectiveIndex) || drawn >= 500) continue;
+                    ++drawn;
+                    std::vector<std::pair<int, int>> polygon;
+                    polygon.reserve(poi.points.size());
+                    bool validPolygon = true;
+                    for (const w3n::QuestPoiPoint& point : poi.points) {
+                        if (std::abs(static_cast<int64_t>(point.x)) > 1000000 ||
+                            std::abs(static_cast<int64_t>(point.y)) > 1000000) {
+                            validPolygon = false;
+                            break;
+                        }
+                        int sx, sy;
+                        toScreen(static_cast<float>(point.x), static_cast<float>(point.y), &sx, &sy);
+                        polygon.push_back({sx, sy});
+                    }
+                    if (validPolygon) fillPolygon(polygon, questSlotColor(slot, 55));
+                    int sx, sy;
+                    if (toScreen(poi.x, poi.y, &sx, &sy))
+                        list_.rect(sx - 1, sy - 1, 3, 3, questSlotColor(slot));
+                }
+                continue;
+            }
+            for (const questdb::Pt& p : qd->end) {
+                float wx, wy;
+                if (qd->world) {
+                    if (p.area != in.mapId) continue;
                     wx = p.x; wy = p.y;
                 } else {
                     const ui::MapView* zm = zoneOf(p.area);
-                    if (!zm || zm->m->mapId != in.mapId) return;
+                    if (!zm || zm->m->mapId != in.mapId) continue;
                     zoneToWorld(*zm, p.x, p.y, &wx, &wy);
                 }
-                if (toScreen(wx, wy, &sx, &sy)) { list_.rect(sx - 5, sy - 5, 11, 11, hudRgba(0, 0, 0, 170)); list_.textCentered(sx, sy - 6, glyph, col, true, Font::Normal); }
-            };
-            if (le->complete) {   // hand it in
-                for (const questdb::Pt& p : qd->end) markAt(p, "?", kGold);
-                continue;
+                const uint32_t color = w3n::questPoiEndpointIsReward(le->complete, le->failed) ? kGold : kGrey;
+                markWorld(wx, wy, "?", color);
             }
+            if (le->complete || le->failed) continue;
             for (const questdb::Objective& ob : qd->obj) {
                 if (objectiveDone(ob)) continue;
                 for (const questdb::Blob& b : ob.blobs) {
