@@ -528,6 +528,7 @@ void GameSession::takeLootMoney(uint32_t nowMs) {
 
 void GameSession::takeLoot(size_t index, uint32_t nowMs) {
     if (!lootWindow.open || index >= lootWindow.items.size()) return;
+    if (!lootWindow.items[index].lootable()) return;
     Writer w;
     w.u8(lootWindow.items[index].slot);
     send(CMSG_AUTOSTORE_LOOT_ITEM, w.b, nowMs);
@@ -544,7 +545,8 @@ void GameSession::closeLoot(uint32_t nowMs) {
 void GameSession::takeAllLoot(uint32_t nowMs) {
     if (!lootWindow.open) return;
     takeLootMoney(nowMs);
-    for (size_t i = 0; i < lootWindow.items.size(); ++i) takeLoot(i, nowMs);
+    for (size_t i = 0; i < lootWindow.items.size(); ++i)
+        if (lootWindow.items[i].lootable()) takeLoot(i, nowMs);
 }
 
 // ------------------------------------------------------------------ server packets
@@ -727,8 +729,8 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
                     r.u32();   // display id
                     r.u32();   // random suffix
                     (void)r.u32();   // random property id (signed on the wire)
-                    uint8_t slotType = r.u8();
-                    if (!r.bad && slotType == 0) lastLoot.push_back(s);   // 0 = allowed to loot
+                    s.lootSlotType = r.u8();
+                    if (!r.bad) lastLoot.push_back(s);
                 }
             };
             readLootItemList(n);

@@ -129,13 +129,17 @@ void GameUi::drawLoot(w3n::GameSession& g) {
     for (size_t i = 0; i < w.items.size() && y + 24 <= kTabY - 30; ++i) {
         const w3n::LootSlot& s = w.items[i];
         const w3n::ItemInfo* info = g.itemInfo(s.itemId);
+        const uint32_t color = s.lootable() ? qualityColor(info ? info->quality : 1) : kGrey;
         list_.rect(10, y, kTouchW - 20, 24, i % 2 ? kRowAlt : kRow);
-        iconBox(12, y + 1, 21, itemIcon(g, s.itemId), g.itemName(s.itemId), qualityColor(info ? info->quality : 1));
+        iconBox(12, y + 1, 21, itemIcon(g, s.itemId), g.itemName(s.itemId), color);
         std::string nm = g.itemName(s.itemId) + (s.count > 1 ? " x" + std::to_string(s.count) : std::string());
-        list_.textFit(38, y + 4, nm, kTouchW - 60, qualityColor(info ? info->quality : 1), true, Font::Normal);
-        Button& b = region(10, y, kTouchW - 20, 24, Act::LootItem, (int)i);
-        b.infoKind = 1;
-        b.infoId = s.itemId;
+        if (!s.lootable()) nm += tr(" (locked)", " (заблокировано)");
+        list_.textFit(38, y + 4, nm, kTouchW - 60, color, true, Font::Normal);
+        if (s.lootable()) {
+            Button& b = region(10, y, kTouchW - 20, 24, Act::LootItem, (int)i);
+            b.infoKind = 1;
+            b.infoId = s.itemId;
+        }
         y += 26;
     }
     if (!w.money && w.items.empty()) list_.text(14, y + 4, tr("(empty)", "(пусто)"), kGrey, true, Font::Normal);

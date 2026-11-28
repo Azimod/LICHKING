@@ -60,7 +60,13 @@ struct MeleeHit {
     bool crit() const { return (hitInfo & 0x80) != 0; }
 };
 
-struct LootSlot { uint8_t slot; uint32_t itemId, count; };
+enum : uint8_t { kLootSlotAllow = 0, kLootSlotOwner = 4 };
+struct LootSlot {
+    uint8_t slot = 0;
+    uint32_t itemId = 0, count = 0;
+    uint8_t lootSlotType = kLootSlotAllow;
+    bool lootable() const { return lootSlotType == kLootSlotAllow || lootSlotType == kLootSlotOwner; }
+};
 
 // ---------------------------------------------------------------- spells (stage 5.8)
 // Spell names: optional text file written by w3dconv (one "id<TAB>name<TAB>rank" line per spell);
