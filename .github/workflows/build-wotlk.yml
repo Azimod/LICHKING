@@ -22,7 +22,7 @@ jobs:
       - name: Build 3DSX
         working-directory: proto3ds
         run: |
-          set -euo pipefail
+          set -eu
           make
           test -s w3dproto.3dsx
 
