@@ -317,10 +317,19 @@ bool LfgDungeonTable::load(const char* path) {
         LfgDungeon d;
         d.id = num(c[1]); d.name = c[2]; d.minLevel = num(c[3]); d.maxLevel = num(c[4]);
         d.typeId = num(c[5]); d.mapId = num(c[6]);
-        if (d.id && !d.name.empty()) all_.push_back(d);
+        if (d.id && d.typeId != 4 && !d.name.empty()) all_.push_back(d);
     }
     fclose(f);
     return !all_.empty();
+}
+
+void LfgDungeonTable::loadWotlkFallback() {
+    all_ = {
+        {26, 13, 18, 1, 389, "Ragefire Chasm"},
+        {27, 17, 24, 1, 43, "Wailing Caverns"},
+        {28, 18, 23, 1, 36, "The Deadmines"},
+        {258, 70, 72, 1, 576, "The Nexus"},
+    };
 }
 
 bool BattlegroundTable::load(const char* path) {
@@ -337,6 +346,17 @@ bool BattlegroundTable::load(const char* path) {
     }
     fclose(f);
     return !all_.empty();
+}
+
+void BattlegroundTable::loadWotlkFallback() {
+    all_ = {
+        {1, 51, 60, 30, "Alterac Valley"},
+        {2, 10, 19, 489, "Warsong Gulch"},
+        {3, 20, 29, 529, "Arathi Basin"},
+        {7, 61, 69, 566, "Eye of the Storm"},
+        {9, 71, 79, 607, "Strand of the Ancients"},
+        {30, 80, 80, 628, "Isle of Conquest"},
+    };
 }
 
 const TaxiNode* TaxiTable::node(uint32_t id) const {

@@ -321,6 +321,8 @@ bool exportLfgDungeons(const DataDir& data, const std::string& path, bool verbos
     size_t n = 0;
     for (uint32_t r = 0; r < t.records; ++r) {
         const uint32_t id = t.u32(r, idCol);
+        const uint32_t typeId = t.u32(r, typeCol);
+        if (typeId == 4) continue;
         const uint32_t mapId = t.u32(r, mapCol);
         std::string name = firstLocale(t, r, nameCol, nameCol + 16);
         const auto mapName = mapNames.find(mapId);
@@ -328,7 +330,7 @@ bool exportLfgDungeons(const DataDir& data, const std::string& path, bool verbos
         if (mapName != mapNames.end()) name = mapName->second;
         if (!id || name.empty()) continue;
         out += "D\t" + std::to_string(id) + "\t" + name + "\t" + std::to_string(t.u32(r, minLevelCol)) + "\t" +
-               std::to_string(t.u32(r, maxLevelCol)) + "\t" + std::to_string(t.u32(r, typeCol)) + "\t" +
+               std::to_string(t.u32(r, maxLevelCol)) + "\t" + std::to_string(typeId) + "\t" +
                std::to_string(mapId) + "\n";
         ++n;
     }

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "client.hpp"
+#include "battleground_wire.hpp"
 #include "factions.hpp"
 #include "objects.hpp"
 #include "quest_poi.hpp"
@@ -903,19 +904,30 @@ public:
     std::vector<uint32_t> spells;                     // spell book, server order (passives included)
     std::unordered_set<uint32_t> completedAchievements;
     std::unordered_map<uint32_t, uint32_t> achievementCriteria;
-    struct LfgState { bool queued = false, proposal = false, active = false; uint32_t dungeonId = 0, proposalId = 0; } lfg;
+    struct LfgState {
+        bool queued = false, proposal = false, active = false, queueStatusKnown = false;
+        uint32_t dungeonId = 0, proposalId = 0, secondsQueued = 0, queueStatusMs = 0;
+        int32_t averageWaitSeconds = -1, roleWaitSeconds = -1;
+        int32_t tankWaitSeconds = -1, healerWaitSeconds = -1, dpsWaitSeconds = -1;
+        uint8_t tanksNeeded = 0, healersNeeded = 0, dpsNeeded = 0;
+        std::vector<LfgProposalMember> proposalMembers;
+    } lfg;
     struct BattlegroundState {
         bool queued = false, ready = false, hidden = false;
         uint8_t slot = 0;
-        uint32_t mapId = 0, instanceId = 0;
+        uint8_t arenaType = 0;
+        uint32_t battlegroundId = 0, minLevel = 0, maxLevel = 0;
+        uint32_t mapId = 0, instanceId = 0, status = 0, averageWaitMs = 0, timeInQueueMs = 0, inviteTimeoutMs = 0;
         uint64_t queueId = 0;
     } battleground;
+    BattlefieldList battlefieldList;
     const LfgDungeon* lfgDungeon() const;
     void lfgJoin(uint32_t dungeonId, uint32_t roles, uint32_t nowMs);
     void lfgLeave(uint32_t nowMs);
     void lfgProposalResult(bool accept, uint32_t nowMs);
     void lfgTeleport(bool out, uint32_t nowMs);
-    void joinBattleground(uint32_t battlegroundId, uint32_t nowMs);
+    void joinBattleground(uint32_t battlegroundId, uint32_t nowMs, uint32_t instanceId = 0);
+    void requestBattlefieldList(uint32_t battlegroundId, uint32_t nowMs);
     void battlefieldPort(bool enter, uint32_t nowMs);
     std::array<ActionButton, 120> actionBar{};        // SMSG_ACTION_BUTTONS (bar 1 = slots 0..11)
     bool actionBarSeen = false;

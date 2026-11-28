@@ -184,7 +184,11 @@ if locale in ("esES", "esMX"): _dungeon[1 + locale_offset] = _lfg_s("El Nexo")
 _random_dungeon = [0] * 49
 _random_dungeon[0], _random_dungeon[1], _random_dungeon[18], _random_dungeon[19], _random_dungeon[23], _random_dungeon[26] = \
     259, _lfg_s("Random Dungeon"), 15, 80, 0, 3
-open(os.path.join(out, "DBFilesClient", "LFGDungeons.dbc"), "wb").write(dbc(49, [_dungeon, _random_dungeon], _lfg))
+_zone_dungeon = [0] * 49
+_zone_dungeon[0], _zone_dungeon[1], _zone_dungeon[18], _zone_dungeon[19], _zone_dungeon[23], _zone_dungeon[26] = \
+    260, _lfg_s("Elwynn Forest"), 1, 14, 0, 4
+open(os.path.join(out, "DBFilesClient", "LFGDungeons.dbc"), "wb").write(
+    dbc(49, [_dungeon, _random_dungeon, _zone_dungeon], _lfg))
 
 _map = b"\0"
 def _map_s(t):
@@ -201,8 +205,15 @@ _bg = b"\0"
 def _bg_s(t):
     global _bg
     o = len(_bg); _bg += t.encode() + b"\0"; return o
-_battleground = [0] * 32
-_battleground[0], _battleground[1] = 1, 30
-_battleground[11], _battleground[30], _battleground[31] = _bg_s("Alterac Valley"), 51, 60
-if locale in ("esES", "esMX"): _battleground[11 + locale_offset] = _bg_s("Valle de Alterac")
-open(os.path.join(out, "DBFilesClient", "BattlemasterList.dbc"), "wb").write(dbc(32, [_battleground], _bg))
+_battlegrounds = []
+for _id, _map_id, _name, _min, _max in [
+    (1, 30, "Alterac Valley", 51, 60), (2, 489, "Warsong Gulch", 10, 19),
+    (3, 529, "Arathi Basin", 20, 29), (7, 566, "Eye of the Storm", 61, 69),
+    (9, 607, "Strand of the Ancients", 71, 79), (30, 628, "Isle of Conquest", 80, 80),
+]:
+    _row = [0] * 32
+    _row[0], _row[1], _row[11] = _id, _map_id, _bg_s(_name)
+    _row[30], _row[31] = _min, _max
+    _battlegrounds.append(_row)
+if locale in ("esES", "esMX"): _battlegrounds[0][11 + locale_offset] = _bg_s("Valle de Alterac")
+open(os.path.join(out, "DBFilesClient", "BattlemasterList.dbc"), "wb").write(dbc(32, _battlegrounds, _bg))

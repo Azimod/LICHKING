@@ -1028,7 +1028,11 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::AchievementPick: selectedAchievement_ = arg; break;
         case Act::MountSummon: g.castSpell((uint32_t)arg, now); break;
         case Act::PveSubmenu: pveSubmenu_ = arg; selectedPveId_ = 0; page_ = 0; break;
-        case Act::PvePick: selectedPveId_ = arg; break;
+        case Act::PvePick:
+            selectedPveId_ = arg;
+            selectedBgInstanceIndex_ = 0;
+            if (pveSubmenu_ == 1) g.requestBattlefieldList((uint32_t)arg, now);
+            break;
         case Act::PveRole:
             if ((uint32_t)arg == 2 && g.classId() != 1 && g.classId() != 2 && g.classId() != 6 && g.classId() != 11) break;
             if ((uint32_t)arg == 4 && g.classId() != 2 && g.classId() != 5 && g.classId() != 7 && g.classId() != 11) break;
@@ -1036,10 +1040,35 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 if (lfgRoles_ != (uint32_t)arg) lfgRoles_ &= ~(uint32_t)arg;
             } else lfgRoles_ |= (uint32_t)arg;
             break;
-        case Act::PveQueue: g.lfgJoin((uint32_t)selectedPveId_, lfgRoles_, now); break;
+        case Act::PveQueue:
+            if (!g.selfObject() || g.selfObject()->level() < 15) {
+                hint_ = tr("Dungeon Finder requires level 15", "Mazmorras requieren nivel 15");
+                hintMs_ = now;
+            } else g.lfgJoin((uint32_t)selectedPveId_, lfgRoles_, now);
+            break;
         case Act::PveLeave: g.lfgLeave(now); break;
-        case Act::BgQueue: g.joinBattleground((uint32_t)selectedPveId_, now); break;
+        case Act::BgQueue: {
+            if (!g.selfObject() || g.selfObject()->level() < 10) {
+                hint_ = tr("Battlegrounds require level 10", "Campos de batalla requieren nivel 10");
+                hintMs_ = now;
+            } else {
+                const uint32_t instance = selectedBgInstanceIndex_ < g.battlefieldList.instances.size()
+                    ? g.battlefieldList.instances[selectedBgInstanceIndex_] : 0;
+                g.joinBattleground((uint32_t)selectedPveId_, now, instance);
+            }
+            break;
+        }
         case Act::BgLeave: g.battlefieldPort(false, now); break;
+        case Act::BattlegroundDecline: g.battlefieldPort(false, now); break;
+        case Act::BgInstancePrev:
+            if (!g.battlefieldList.instances.empty())
+                selectedBgInstanceIndex_ = (selectedBgInstanceIndex_ + (uint32_t)g.battlefieldList.instances.size() - 1) %
+                                           (uint32_t)g.battlefieldList.instances.size();
+            break;
+        case Act::BgInstanceNext:
+            if (!g.battlefieldList.instances.empty())
+                selectedBgInstanceIndex_ = (selectedBgInstanceIndex_ + 1) % (uint32_t)g.battlefieldList.instances.size();
+            break;
         case Act::LfgAccept: g.lfgProposalResult(true, now); break;
         case Act::LfgReject: g.lfgProposalResult(false, now); break;
         case Act::LfgTeleport: {

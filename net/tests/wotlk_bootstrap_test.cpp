@@ -4,12 +4,30 @@
 
 using namespace w3n;
 
+static void setPlayerLevel(GameSession& game, uint64_t guid, uint32_t level) {
+    WorldObject* player = game.objects.find(guid);
+    assert(player && UF::UNIT_LEVEL < player->fields.size());
+    player->fields[UF::UNIT_LEVEL] = level;
+}
+
 int main() {
     static_assert(UF::OBJECT_ENTRY == 3 && UF::UNIT_BYTES_0 == 23 && UF::UNIT_HEALTH == 24);
     static_assert(UF::UNIT_MAXHEALTH == 32 && UF::UNIT_LEVEL == 54 && UF::UNIT_FACTIONTEMPLATE == 55);
     static_assert(UF::UNIT_DISPLAYID == 67 && UF::UNIT_NATIVEDISPLAYID == 68 && UF::PLAYER_VISIBLE_ITEM_1_0 == 283);
     static_assert(UF::UNIT_DYNAMIC_FLAGS == 79 && UF::UNIT_DYNFLAG_DEAD == 0x20);
     GameSession game;
+    LfgDungeonTable lfgFallback;
+    lfgFallback.loadWotlkFallback();
+    assert(lfgFallback.all().size() == 4 && lfgFallback.all()[0].id == 26);
+    BattlegroundTable bgFallback;
+    bgFallback.loadWotlkFallback();
+    assert(bgFallback.all().size() == 6);
+    assert(bgFallback.all()[0].id == 1 && bgFallback.all()[0].minLevel == 51 && bgFallback.all()[0].maxLevel == 60);
+    assert(bgFallback.all()[1].id == 2 && bgFallback.all()[1].minLevel == 10 && bgFallback.all()[1].maxLevel == 19);
+    assert(bgFallback.all()[2].id == 3 && bgFallback.all()[2].minLevel == 20 && bgFallback.all()[2].maxLevel == 29);
+    assert(bgFallback.all()[3].id == 7 && bgFallback.all()[3].minLevel == 61 && bgFallback.all()[3].maxLevel == 69);
+    assert(bgFallback.all()[4].id == 9 && bgFallback.all()[4].minLevel == 71 && bgFallback.all()[4].maxLevel == 79);
+    assert(bgFallback.all()[5].id == 30 && bgFallback.all()[5].minLevel == 80 && bgFallback.all()[5].maxLevel == 80);
     {
         const uint64_t player = 0xF130000045000301ull;
         const uint64_t banker = 0xF130000045000302ull;
@@ -576,6 +594,7 @@ int main() {
                "A\t101\t1\t0\tSecond\tDescription\t5\t6\n"
                "K\t7001\t100\t4\tComplete four actions\n"
                "D\t258\tThe Nexus\t70\t72\t1\t576\n"
+               "D\t300\tElwynn Forest\t1\t14\t4\t0\n"
                "B\t1\tAlterac Valley\t51\t60\t30\n", activityFile);
     std::fclose(activityFile);
 
@@ -588,6 +607,19 @@ int main() {
     const float playerPos[3] = {0, 0, 0};
     offline.beginOffline(playerGuid, {}, 0, playerPos, 0);
     activities.attach(offline, 2500);
+    Writer activityPlayerUpdate;
+    activityPlayerUpdate.u32(1); activityPlayerUpdate.u8(3); activityPlayerUpdate.packedGuid(playerGuid);
+    activityPlayerUpdate.u8(4); activityPlayerUpdate.u16(0x0001 | 0x0040);
+    activityPlayerUpdate.f32(0); activityPlayerUpdate.f32(0); activityPlayerUpdate.f32(0); activityPlayerUpdate.f32(0);
+    const uint8_t levelMaskCount = (UF::UNIT_LEVEL / 32) + 1;
+    activityPlayerUpdate.u8(levelMaskCount);
+    for (uint8_t block = 0; block < levelMaskCount; ++block)
+        activityPlayerUpdate.u32(block == UF::UNIT_LEVEL / 32 ? 1u << (UF::UNIT_LEVEL % 32) : 0);
+    for (uint8_t block = 0; block < levelMaskCount; ++block)
+        if (block == UF::UNIT_LEVEL / 32) activityPlayerUpdate.u32(70);
+    assert(activities.objects.parseUpdate(activityPlayerUpdate.b.data(), activityPlayerUpdate.b.size(), 2500));
+    assert(activities.selfObject() && activities.selfObject()->level() == 70);
+    assert(activities.lfgDungeons.all().size() == 1 && activities.lfgDungeons.all()[0].id == 258);
 
     Writer allAchievements;
     allAchievements.u32(100); allAchievements.u32(1234); allAchievements.u32(0xFFFFFFFFu);
@@ -613,6 +645,11 @@ int main() {
     activities.tap = [&](uint32_t, int direction, uint16_t op, const Bytes& payload) {
         if (direction == 1) { activityOpcode = op; activitySent = payload; }
     };
+    setPlayerLevel(activities, playerGuid, 14);
+    activityOpcode = 0;
+    activities.lfgJoin(258, 8, 2750);
+    assert(activityOpcode == 0);
+    setPlayerLevel(activities, playerGuid, 70);
     activities.lfgJoin(258, 8, 2800);
     assert(activityOpcode == 0x35C);
     {
@@ -622,6 +659,16 @@ int main() {
         assert(join.u8() == 0 && join.u8() == 0 && join.u8() == 0 && join.cstr().empty());
         assert(!join.bad && !join.left());
     }
+
+    Writer lfgQueueStatus;
+    lfgQueueStatus.u32(0x01000102);
+    lfgQueueStatus.u32(120); lfgQueueStatus.u32(90); lfgQueueStatus.u32(60);
+    lfgQueueStatus.u32(45); lfgQueueStatus.u32(30);
+    lfgQueueStatus.u8(1); lfgQueueStatus.u8(2); lfgQueueStatus.u8(3); lfgQueueStatus.u32(17);
+    assert(activities.handle(BattlegroundWire::SMSG_LFG_QUEUE_STATUS, lfgQueueStatus.b, 2850));
+    assert(activities.lfg.queued && activities.lfg.queueStatusKnown && activities.lfg.secondsQueued == 17);
+    assert(activities.lfg.averageWaitSeconds == 120 && activities.lfg.roleWaitSeconds == 90);
+    assert(activities.lfg.tanksNeeded == 1 && activities.lfg.healersNeeded == 2 && activities.lfg.dpsNeeded == 3);
 
     Writer proposal;
     proposal.u32(0x01000102); proposal.u8(0); proposal.u32(77); proposal.u32(0); proposal.u8(0); proposal.u8(1);
@@ -640,36 +687,77 @@ int main() {
     activities.lfgLeave(3100);
     assert(activityOpcode == 0x35D && activitySent.empty());
 
-    activities.joinBattleground(1, 3200);
+    setPlayerLevel(activities, playerGuid, 9);
+    activityOpcode = 0;
+    activities.joinBattleground(1, 3150);
+    activities.requestBattlefieldList(1, 3175);
+    assert(activityOpcode == 0);
+    setPlayerLevel(activities, playerGuid, 55);
+    activities.requestBattlefieldList(1, 3200);
+    assert(activityOpcode == BattlegroundWire::CMSG_BATTLEFIELD_LIST);
+    {
+        Reader listRequest(activitySent);
+        assert(listRequest.u32() == 1 && listRequest.u8() == 0 && listRequest.u8() == 1);
+        assert(!listRequest.bad && !listRequest.left());
+    }
+    Writer listResponse;
+    listResponse.u32(1); listResponse.u8(1); listResponse.u8(0);
+    listResponse.u32(51); listResponse.u32(60); listResponse.u32(2);
+    listResponse.u32(10); listResponse.u32(20);
+    assert(activities.handle(BattlegroundWire::SMSG_BATTLEFIELD_LIST, listResponse.b, 3225));
+    assert(activities.battlefieldList.instances.size() == 2 && activities.battlefieldList.instances[1] == 20);
+    activities.joinBattleground(1, 3250, 20);
     assert(activityOpcode == 0x2EE);
     {
         Reader join(activitySent);
-        assert(join.u64() == 0 && join.u32() == 1 && join.u32() == 0 && join.u8() == 0);
+        assert(join.u64() == 0 && join.u32() == 1 && join.u32() == 20 && join.u8() == 0);
         assert(!join.bad && !join.left());
     }
 
     Writer battlefieldReady;
-    battlefieldReady.u32(0); battlefieldReady.u64(0x1020304050ull);
+    battlefieldReady.u32(0); battlefieldReady.u8(0); battlefieldReady.u8(0);
+    battlefieldReady.u32(1); battlefieldReady.u16(0x1F90);
     battlefieldReady.u8(51); battlefieldReady.u8(60); battlefieldReady.u32(9); battlefieldReady.u8(0);
-    battlefieldReady.u32(2); battlefieldReady.u32(30); battlefieldReady.u64(0); battlefieldReady.u32(120000);
+    battlefieldReady.u32(2); battlefieldReady.u32(30); battlefieldReady.u32(0); battlefieldReady.u32(0);
+    battlefieldReady.u32(120000);
     assert(activities.handle(0x2D4, battlefieldReady.b, 3300));
     assert(activities.battleground.ready && activities.battleground.mapId == 30);
     activities.battlefieldPort(true, 3400);
     assert(activityOpcode == 0x2D5);
     {
         Reader port(activitySent);
-        assert(port.u64() == 0x1020304050ull && port.u8() == 1 && !port.bad && !port.left());
+        assert(port.u8() == 0 && port.u8() == 0 && port.u32() == 1);
+        assert(port.u16() == 0 && port.u8() == 1 && !port.bad && !port.left());
+    }
+
+    Writer battlefieldInvitedAgain;
+    battlefieldInvitedAgain.u32(0); battlefieldInvitedAgain.u8(0); battlefieldInvitedAgain.u8(0);
+    battlefieldInvitedAgain.u32(1); battlefieldInvitedAgain.u16(0x1F90);
+    battlefieldInvitedAgain.u8(51); battlefieldInvitedAgain.u8(60); battlefieldInvitedAgain.u32(9);
+    battlefieldInvitedAgain.u8(0); battlefieldInvitedAgain.u32(2);
+    battlefieldInvitedAgain.u32(30); battlefieldInvitedAgain.u32(0); battlefieldInvitedAgain.u32(0);
+    battlefieldInvitedAgain.u32(120000);
+    assert(activities.handle(0x2D4, battlefieldInvitedAgain.b, 3450));
+    assert(activities.battleground.ready && activities.battleground.queued);
+    activities.battlefieldPort(false, 3475);
+    assert(activityOpcode == 0x2D5 && !activities.battleground.queued);
+    {
+        Reader port(activitySent);
+        assert(port.u8() == 0 && port.u8() == 0 && port.u32() == 1);
+        assert(port.u16() == 0 && port.u8() == 0 && !port.bad && !port.left());
     }
 
     Writer battlefieldActive;
-    battlefieldActive.u32(0); battlefieldActive.u64(0x1020304050ull);
+    battlefieldActive.u32(0); battlefieldActive.u8(0); battlefieldActive.u8(0);
+    battlefieldActive.u32(1); battlefieldActive.u16(0x1F90);
     battlefieldActive.u8(51); battlefieldActive.u8(60); battlefieldActive.u32(9); battlefieldActive.u8(0);
-    battlefieldActive.u32(3); battlefieldActive.u32(30); battlefieldActive.u64(0);
-    battlefieldActive.u32(1000); battlefieldActive.u32(500); battlefieldActive.u8(1);
+    battlefieldActive.u32(3); battlefieldActive.u32(30); battlefieldActive.u32(0); battlefieldActive.u32(0);
+    battlefieldActive.u32(1000);
     assert(activities.handle(0x2D4, battlefieldActive.b, 3500));
     assert(!activities.battleground.ready && activities.battleground.mapId == 30);
     Writer battlefieldQueued;
-    battlefieldQueued.u32(0); battlefieldQueued.u64(0x1020304050ull);
+    battlefieldQueued.u32(0); battlefieldQueued.u8(0); battlefieldQueued.u8(0);
+    battlefieldQueued.u32(1); battlefieldQueued.u16(0x1F90);
     battlefieldQueued.u8(51); battlefieldQueued.u8(60); battlefieldQueued.u32(0); battlefieldQueued.u8(0);
     battlefieldQueued.u32(1); battlefieldQueued.u32(0); battlefieldQueued.u32(0);
     assert(activities.handle(0x2D4, battlefieldQueued.b, 3550) && activities.battleground.queued);
@@ -677,8 +765,13 @@ int main() {
     assert(activityOpcode == 0x2D5 && !activities.battleground.queued);
     {
         Reader port(activitySent);
-        assert(port.u64() == 0x1020304050ull && port.u8() == 0 && !port.bad && !port.left());
+        assert(port.u8() == 0 && port.u8() == 0 && port.u32() == 1);
+        assert(port.u16() == 0 && port.u8() == 0 && !port.bad && !port.left());
     }
+    activities.battlegrounds.loadWotlkFallback();
+    setPlayerLevel(activities, playerGuid, 80);
+    activities.joinBattleground(2, 3650);
+    assert(activityOpcode == 0x2EE);
 
     Writer lfgStatus;
     lfgStatus.u8(0); lfgStatus.u8(1); lfgStatus.u8(1); lfgStatus.u8(0); lfgStatus.u8(0); lfgStatus.u8(1);

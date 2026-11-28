@@ -259,7 +259,7 @@ void GameUi::tabBar() {
                                     "tab_social", "tab_settings", "tab_achievements", "tab_mounts", "tab_pve"};
     const char* labels[11] = {tr("Fight", "B"), tr("Map", "M"), tr("Bags", "Bol"), tr("Spell", "Hab"),
                               tr("Quest", "Mis"), tr("Chat", "Chat"), tr("Social", "Soc"), tr("Setup", "Opc"),
-                              tr("Log", "Log"), tr("Mount", "Mont"), tr("PvE/PvP", "PvE/PvP")};
+                              tr("Log", "Log"), tr("Mt", "Mont"), tr("PvP", "PvP")};
     std::vector<Tab> order = tabOrderStatic();
     const Tab cur = tab_ == Tab::Gear ? Tab::Bags : tab_;
     const int cellW = kTouchW / (int)order.size();
@@ -282,7 +282,7 @@ void GameUi::tabBar() {
             ui::nextCodepoint(l, j);
             list_.textCentered(x + w / 2, y + 4, l.substr(0, j), on ? kGold : kGrey, true, Font::Normal);
         }
-        list_.textCentered(x + w / 2, y + 25, labels[i], on ? kGold : kGrey, true, Font::Small);
+        list_.textFit(x + 2, y + 25, labels[i], w - 4, on ? kGold : kGrey, true, Font::Small);
         region(x, y, w, kTabH, Act::Tab, (int)order[i]);
     }
 }

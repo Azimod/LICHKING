@@ -1762,21 +1762,41 @@ void GameUi::drawPvePvp(w3n::GameSession& g) {
     const uint32_t level = me ? me->level() : 0;
     const int top = kTop + 24, rowH = 23, per = 5, by = kTabY - 24;
     char line[64];
+    const auto waitTime = [](int32_t seconds) {
+        return seconds < 0 ? std::string("?") :
+            secs(std::min<uint32_t>(static_cast<uint32_t>(seconds), 4294967u) * 1000u);
+    };
     if (pveSubmenu_ == 0) {
         if (!g.lfgDungeons.loaded()) {
             list_.textCentered(kTouchW / 2, top + 20, tr("No lfg_dungeons.txt", "Falta lfg_dungeons.txt"), kGrey);
             return;
         }
+        const bool levelLocked = level < 15;
+        if (levelLocked)
+            list_.textCentered(kTouchW / 2, top + 8, tr("Dungeon Finder requires level 15", "Mazmorras requieren nivel 15"), kOrange, false, Font::Small);
+        if (g.lfg.queued && g.lfg.queueStatusKnown) {
+            snprintf(line, sizeof line, "Queue %s  Tank %u  Healer %u  DPS %u",
+                     secs(std::min<uint32_t>(g.lfg.secondsQueued, 4294967u) * 1000u).c_str(),
+                     g.lfg.tanksNeeded, g.lfg.healersNeeded, g.lfg.dpsNeeded);
+            list_.textFit(5, top + 1, line, kTouchW - 10, kCyan, false, Font::Small);
+            snprintf(line, sizeof line, "Wait %s / avg %s",
+                     waitTime(g.lfg.roleWaitSeconds).c_str(), waitTime(g.lfg.averageWaitSeconds).c_str());
+            list_.textFit(5, top + 12, line, kTouchW - 10, kGrey, false, Font::Small);
+        } else if (g.lfg.queued)
+            list_.textFit(5, top + 1, tr("Searching for a group...", "Buscando grupo..."),
+                          kTouchW - 10, kCyan, false, Font::Small);
         std::vector<const w3n::LfgDungeon*> rows;
         for (const w3n::LfgDungeon& d : g.lfgDungeons.all())
-            if (level && level >= d.minLevel && level <= d.maxLevel) rows.push_back(&d);
+            if (!levelLocked && d.typeId != 4 && level >= d.minLevel && level <= d.maxLevel) rows.push_back(&d);
         const int pages = std::max(1, ((int)rows.size() + per - 1) / per);
         page_ = std::min(page_, pages - 1);
+        const int rowsTop = top + (levelLocked || (g.lfg.queued && g.lfg.queueStatusKnown) ? 24 :
+                                   g.lfg.queued ? 12 : 0);
         for (int i = 0; i < per; ++i) {
             const int index = page_ * per + i;
             if (index >= (int)rows.size()) break;
             const w3n::LfgDungeon& d = *rows[index];
-            const int y = top + i * rowH;
+            const int y = rowsTop + i * rowH;
             const bool selected = (int)d.id == selectedPveId_;
             list_.rect(2, y, kTouchW - 4, rowH - 1, selected ? kRowSel : i % 2 ? kRowAlt : kRow);
             list_.textFit(7, y + 2, d.name, 220, kText, false, Font::Small);
@@ -1794,36 +1814,63 @@ void GameUi::drawPvePvp(w3n::GameSession& g) {
         btn(158, by, 76, 22, tr("DPS", "DPS"), Act::PveRole, 8, lfgRoles_ & 8 ? Style::ToggleOn : Style::Toggle, Font::Small);
         if (g.lfg.queued) btn(238, by, 80, 22, tr("Leave", "Salir"), Act::PveLeave, 0, Style::Danger, Font::Small);
         else btn(238, by, 80, 22, tr("Find group", "Buscar grupo"), Act::PveQueue, 0,
-                 selectedPveId_ && lfgRoles_ ? Style::Primary : Style::Disabled, Font::Small);
+                 !levelLocked && selectedPveId_ && lfgRoles_ ? Style::Primary : Style::Disabled, Font::Small);
         if (pages > 1) pager(by - 24, page_, pages);
     } else {
         if (!g.battlegrounds.loaded()) {
             list_.textCentered(kTouchW / 2, top + 20, tr("No battlegrounds.txt", "Falta battlegrounds.txt"), kGrey);
             return;
         }
+        const bool levelLocked = level < 10;
+        if (levelLocked)
+            list_.textCentered(kTouchW / 2, top + 8, tr("Battlegrounds require level 10", "Campos requieren nivel 10"), kOrange, false, Font::Small);
+        if (g.battleground.queued) {
+            snprintf(line, sizeof line, "Queued %s",
+                     secs(std::min<uint32_t>(g.battleground.timeInQueueMs, 3599999000u)).c_str());
+            list_.textFit(5, top + 1, line, kTouchW - 10, kCyan, false, Font::Small);
+        }
         std::vector<const w3n::Battleground*> rows;
         for (const w3n::Battleground& bg : g.battlegrounds.all())
-            if (level && level >= bg.minLevel && level <= bg.maxLevel) rows.push_back(&bg);
+            if (!levelLocked && level >= bg.minLevel) rows.push_back(&bg);
         const int pages = std::max(1, ((int)rows.size() + per - 1) / per);
         page_ = std::min(page_, pages - 1);
+        const int rowsTop = top + ((levelLocked || g.battleground.queued) ? 18 : 0);
         for (int i = 0; i < per; ++i) {
             const int index = page_ * per + i;
             if (index >= (int)rows.size()) break;
             const w3n::Battleground& bg = *rows[index];
-            const int y = top + i * rowH;
+            const int y = rowsTop + i * rowH;
             const bool selected = (int)bg.id == selectedPveId_;
             list_.rect(2, y, kTouchW - 4, rowH - 1, selected ? kRowSel : i % 2 ? kRowAlt : kRow);
             list_.textFit(7, y + 2, bg.name, 220, kText, false, Font::Small);
-            snprintf(line, sizeof line, "%u-%u", bg.minLevel, bg.maxLevel);
+            snprintf(line, sizeof line, "Lv %u+", bg.minLevel);
             list_.textRight(kTouchW - 8, y + 3, line, kGrey, false, Font::Small);
             region(2, y, kTouchW - 4, rowH - 1, Act::PvePick, (int)bg.id);
         }
+        if (g.battlefieldList.battlegroundId == (uint32_t)selectedPveId_) {
+            char instance[48];
+            if (g.battlefieldList.instances.empty()) snprintf(instance, sizeof instance, "Instance: Auto");
+            else snprintf(instance, sizeof instance, "Instance: %u",
+                          g.battlefieldList.instances[std::min<size_t>(selectedBgInstanceIndex_,
+                                                                       g.battlefieldList.instances.size() - 1)]);
+            btn(2, by, 30, 22, "<", Act::BgInstancePrev, 0,
+                g.battlefieldList.instances.empty() ? Style::Disabled : Style::Normal, Font::Small);
+            list_.textCentered(119, by + 5, instance, kGrey, false, Font::Small);
+            btn(204, by, 30, 22, ">", Act::BgInstanceNext, 0,
+                g.battlefieldList.instances.empty() ? Style::Disabled : Style::Normal, Font::Small);
+        } else {
+            btn(2, by, 232, 22, tr("Select a battleground", "Elige un campo"), Act::BgInstanceNext, 0, Style::Disabled, Font::Small);
+        }
         if (g.battleground.queued)
             btn(238, by, 80, 22, tr("Leave queue", "Salir de cola"), Act::BgLeave, 0, Style::Danger, Font::Small);
+        else if (g.battleground.status == 3)
+            btn(238, by, 80, 22, tr("In battleground", "En batalla"), Act::BgQueue, 0, Style::Disabled, Font::Small);
+        else if (g.battleground.status == 4)
+            btn(238, by, 80, 22, tr("Leaving", "Saliendo"), Act::BgQueue, 0, Style::Disabled, Font::Small);
         else
             btn(238, by, 80, 22, tr("Queue", "Anotarse"), Act::BgQueue, 0,
-                selectedPveId_ ? Style::Primary : Style::Disabled, Font::Small);
-        if (pages > 1) pager(by, page_, pages);
+                !levelLocked && selectedPveId_ ? Style::Primary : Style::Disabled, Font::Small);
+        if (pages > 1) pager(by - 24, page_, pages);
     }
 }
 
@@ -1841,12 +1888,15 @@ void GameUi::drawLfgProposal(w3n::GameSession& g) {
 void GameUi::drawBattlegroundReady(w3n::GameSession& g) {
     std::string name = tr("Battleground", "Campo de batalla");
     for (const w3n::Battleground& bg : g.battlegrounds.all())
-        if (bg.mapId == g.battleground.mapId) { name = bg.name; break; }
+        if (bg.id == g.battleground.battlegroundId || bg.mapId == g.battleground.mapId) {
+            name = bg.name;
+            break;
+        }
     window(20, kTop + 28, kTouchW - 40, 112, true);
     list_.textCentered(kTouchW / 2, kTop + 42, tr("Battle ready!", "¡Batalla lista!"), kGold, true);
     list_.textCentered(kTouchW / 2, kTop + 64, name, kText, true, Font::Normal);
-    btn(36, kTop + 92, 148, 28, tr("Enter battle", "Entrar a batalla"), Act::BattlegroundEnter, 0, Style::Primary, Font::Small);
-    btn(192, kTop + 92, 92, 28, tr("Hide", "Ocultar"), Act::BattlegroundHide, 0, Style::Normal, Font::Small);
+    btn(36, kTop + 92, 116, 28, tr("Enter", "Entrar"), Act::BattlegroundEnter, 0, Style::Primary, Font::Small);
+    btn(168, kTop + 92, 116, 28, tr("Decline", "Rechazar"), Act::BattlegroundDecline, 0, Style::Danger, Font::Small);
 }
 
 // ------------------------------------------------------------------ Social: group, guild, friends, ignore

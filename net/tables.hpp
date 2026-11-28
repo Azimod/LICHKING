@@ -167,6 +167,7 @@ struct LfgDungeon {
 class LfgDungeonTable {
 public:
     bool load(const char* path);
+    void loadWotlkFallback();
     bool loaded() const { return !all_.empty(); }
     const std::vector<LfgDungeon>& all() const { return all_; }
 private:
@@ -180,6 +181,7 @@ struct Battleground {
 class BattlegroundTable {
 public:
     bool load(const char* path);
+    void loadWotlkFallback();
     bool loaded() const { return !all_.empty(); }
     const std::vector<Battleground>& all() const { return all_; }
 private:

@@ -155,8 +155,8 @@ public:
         CraftHaveMats,   // 6.90: the "have materials" filter
         RollVote,    // 6.88: arg = kRollPass / kRollNeed / kRollGreed for the first roll waiting
         AchievementFilter, AchievementFilterNext, AchievementPick, MountSummon,
-        PveSubmenu, PvePick, PveRole, PveQueue, PveLeave, BgQueue, BgLeave,
-        LfgAccept, LfgReject, LfgTeleport, BattlegroundEnter, BattlegroundHide,
+        PveSubmenu, PvePick, PveRole, PveQueue, PveLeave, BgQueue, BgLeave, BgInstancePrev, BgInstanceNext,
+        LfgAccept, LfgReject, LfgTeleport, BattlegroundEnter, BattlegroundDecline, BattlegroundHide,
         ItemCard,    // 6.91: arg = item entry: the item's mini window over whatever is open
         CardClose,   // 6.91: a tap anywhere closes it
         CardLink,    // 6.94: the card's "To chat": the chat keyboard opens with the item's link at the start of the message
@@ -396,6 +396,7 @@ private:
     int chatChannel_ = 0, chatScroll_ = 0;
     int achievementFilter_ = 0, achievementFilterIndex_ = 0, selectedAchievement_ = 0;
     int selectedPveId_ = 0, pveSubmenu_ = 0;
+    uint32_t selectedBgInstanceIndex_ = 0;
     uint32_t lfgRoles_ = 8;
     bool phrases_ = false;
     int mapMode_ = 0, mapZoom_ = 1;   // mapMode_: 0 our zone, 1 our continent, 2 the world, 3 the picked zone / continent (mapPick*_)

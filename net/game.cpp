@@ -17,7 +17,7 @@ enum : uint16_t {
     SMSG_ACHIEVEMENT_EARNED = 0x468, SMSG_CRITERIA_UPDATE = 0x46A, SMSG_ALL_ACHIEVEMENT_DATA = 0x47D,
     SMSG_UPDATE_LFG_LIST = 0x360,
     SMSG_LFG_PROPOSAL_UPDATE = 0x361, CMSG_LFG_PROPOSAL_RESULT = 0x362,
-    CMSG_LFG_JOIN = 0x35C, CMSG_LFG_LEAVE = 0x35D, SMSG_LFG_UPDATE_PLAYER = 0x367,
+    CMSG_LFG_JOIN = 0x35C, CMSG_LFG_LEAVE = 0x35D, SMSG_LFG_QUEUE_STATUS = 0x365, SMSG_LFG_UPDATE_PLAYER = 0x367,
     CMSG_LFG_TELEPORT = 0x370,
     SMSG_BATTLEFIELD_STATUS = 0x2D4, CMSG_BATTLEFIELD_PORT = 0x2D5, CMSG_BATTLEMASTER_JOIN = 0x2EE,
     SMSG_FORCE_RUN_SPEED_CHANGE = 0x0E2, CMSG_FORCE_RUN_SPEED_CHANGE_ACK = 0x0E3,
@@ -51,7 +51,9 @@ void GameSession::lfgJoin(uint32_t dungeonId, uint32_t roles, uint32_t nowMs) {
     const LfgDungeon* dungeon = nullptr;
     for (const LfgDungeon& d : lfgDungeons.all())
         if (d.id == dungeonId) { dungeon = &d; break; }
-    if (!dungeon || !roles) return;
+    const WorldObject* me = selfObject();
+    if (!dungeon || dungeon->typeId == 4 || !roles || !me || me->level() < 15 ||
+        me->level() < dungeon->minLevel || me->level() > dungeon->maxLevel) return;
     Writer w;
     w.u32(roles);
     w.u8(0);                       // NoPartialClear
@@ -88,26 +90,50 @@ void GameSession::lfgTeleport(bool out, uint32_t nowMs) {
     send(CMSG_LFG_TELEPORT, w.b, nowMs);
 }
 
-void GameSession::joinBattleground(uint32_t battlegroundId, uint32_t nowMs) {
-    bool found = false;
+void GameSession::joinBattleground(uint32_t battlegroundId, uint32_t nowMs, uint32_t instanceId) {
+    const WorldObject* me = selfObject();
+    if (!me || me->level() < 10) return;
+    const Battleground* selected = nullptr;
     for (const Battleground& bg : battlegrounds.all())
-        if (bg.id == battlegroundId) { found = true; break; }
-    if (!found) return;
+        if (bg.id == battlegroundId) { selected = &bg; break; }
+    if (!selected || me->level() < selected->minLevel) return;
     Writer w;
     w.u64(0);                       // no battlemaster when joining from the client list
     w.u32(battlegroundId);
-    w.u32(0);                       // any instance
+    w.u32(instanceId);
     w.u8(0);                        // solo queue
     send(CMSG_BATTLEMASTER_JOIN, w.b, nowMs);
     battleground.queued = true;
+    battleground.battlegroundId = battlegroundId;
+    battleground.instanceId = instanceId;
+}
+
+void GameSession::requestBattlefieldList(uint32_t battlegroundId, uint32_t nowMs) {
+    if (battlegroundId == 0) return;
+    const WorldObject* me = selfObject();
+    if (!me || me->level() < 10) return;
+    bool found = false;
+    for (const Battleground& bg : battlegrounds.all())
+        if (bg.id == battlegroundId && me->level() >= bg.minLevel) { found = true; break; }
+    if (!found) return;
+    Writer w;
+    w.u32(battlegroundId);
+    w.u8(0); // requested from the battleground list
+    w.u8(1); // can gain XP
+    send(BattlegroundWire::CMSG_BATTLEFIELD_LIST, w.b, nowMs);
+    battlefieldList = BattlefieldList();
+    battlefieldList.battlegroundId = battlegroundId;
 }
 
 void GameSession::battlefieldPort(bool enter, uint32_t nowMs) {
     if (!battleground.queued || (enter && !battleground.ready)) return;
     Writer w;
-    w.u64(battleground.queueId);
+    w.u8(battleground.arenaType);
+    w.u8(0);
+    w.u32(battleground.battlegroundId);
+    w.u16(0);
     w.u8(enter ? 1 : 0);
-    send(CMSG_BATTLEFIELD_PORT, w.b, nowMs);
+    send(BattlegroundWire::CMSG_BATTLEFIELD_PORT, w.b, nowMs);
     if (enter) {
         battleground.ready = false;
         battleground.hidden = false;
@@ -170,6 +196,7 @@ void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
     achievementCriteria.clear();
     lfg = LfgState();
     battleground = BattlegroundState();
+    battlefieldList = BattlefieldList();
     talentInfoSeen_ = false;
     talentPointsFromInfo_ = 0;
     talentRanks_.clear();
@@ -485,6 +512,26 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
         }
         case SMSG_UPDATE_LFG_LIST:
             return true;
+        case SMSG_LFG_QUEUE_STATUS: {
+            LfgQueueStatus update;
+            if (!parseLfgQueueStatus(data, &update)) return true;
+            lfg.dungeonId = update.dungeonEntry & 0x00FFFFFFu;
+            lfg.averageWaitSeconds = update.averageWaitSeconds;
+            lfg.roleWaitSeconds = update.roleWaitSeconds;
+            lfg.tankWaitSeconds = update.tankWaitSeconds;
+            lfg.healerWaitSeconds = update.healerWaitSeconds;
+            lfg.dpsWaitSeconds = update.dpsWaitSeconds;
+            lfg.tanksNeeded = update.tanksNeeded;
+            lfg.healersNeeded = update.healersNeeded;
+            lfg.dpsNeeded = update.dpsNeeded;
+            lfg.secondsQueued = update.secondsQueued;
+            lfg.queueStatusMs = nowMs;
+            lfg.queueStatusKnown = true;
+            lfg.queued = true;
+            lfg.proposal = false;
+            lfg.active = false;
+            return true;
+        }
         case SMSG_LFG_UPDATE_PLAYER: {
             r.u8();                         // update type
             const bool joined = r.u8() != 0;
@@ -506,60 +553,61 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 lfg.queued = queued;
                 lfg.active = !queued;
                 if (selected) lfg.dungeonId = selected;
+                if (!queued) lfg.queueStatusKnown = false;
             }
             return true;
         }
         case SMSG_LFG_PROPOSAL_UPDATE: {
-            const uint32_t dungeonEntry = r.u32();
-            r.u8();                         // proposal state
-            const uint32_t proposalId = r.u32();
-            r.u32();                        // completed encounter mask
-            const bool silent = r.u8() != 0;
-            const uint8_t count = r.u8();
-            if (r.bad || count > 5 || (size_t)count * 9 > r.left()) return true;
-            for (uint8_t i = 0; i < count; ++i) {
-                r.u32(); r.u8(); r.u8(); r.u8(); r.u8(); r.u8();
+            LfgProposalUpdate update;
+            if (!parseLfgProposalUpdate(data, &update)) return true;
+            lfg.dungeonId = update.dungeonEntry & 0x00FFFFFFu;
+            lfg.proposalMembers = std::move(update.members);
+            lfg.proposalId = update.proposalId;
+            if (update.state == 0) {
+                lfg.proposal = !update.silent;
+                lfg.queued = true;
+                lfg.active = false;
+            } else if (update.state == 1) {
+                lfg.proposal = false;
+                lfg.proposalId = 0;
+                lfg.queued = true;
+                lfg.active = false;
+            } else {
+                lfg.proposal = false;
+                lfg.proposalId = 0;
+                lfg.queued = false;
+                lfg.active = true;
+                lfg.queueStatusKnown = false;
             }
-            if (r.bad) return true;
-            lfg.proposal = !silent;
-            lfg.queued = true;
-            lfg.active = false;
-            lfg.proposalId = proposalId;
-            lfg.dungeonId = dungeonEntry & 0x00FFFFFFu;
             return true;
         }
-        case SMSG_BATTLEFIELD_STATUS: {
-            const uint32_t slot = r.u32();
-            const uint64_t queueId = r.u64();
-            if (r.bad) return true;
-            if (!queueId) {
+        case BattlegroundWire::SMSG_BATTLEFIELD_LIST: {
+            BattlefieldList update;
+            if (!parseBattlefieldList(data, &update)) return true;
+            if (update.battlegroundId == battlefieldList.battlegroundId) battlefieldList = std::move(update);
+            return true;
+        }
+        case BattlegroundWire::SMSG_BATTLEFIELD_STATUS: {
+            BattlefieldStatus update;
+            if (!parseBattlefieldStatus(data, &update)) return true;
+            if (update.status == 0) {
                 battleground = BattlegroundState();
                 return true;
             }
-            r.u8(); r.u8();                 // level bracket
-            const uint32_t instance = r.u32();
-            r.u8();                         // registered match
-            const uint32_t status = r.u32();
-            if (r.bad) return true;
-            battleground.slot = (uint8_t)slot;
-            battleground.queueId = queueId;
-            battleground.instanceId = instance;
-            battleground.queued = status == 1 || status == 2;
-            battleground.ready = status == 2;
+            battleground.slot = (uint8_t)std::min<uint32_t>(update.queueSlot, 255);
+            battleground.arenaType = update.arenaType;
+            battleground.battlegroundId = update.battlegroundId;
+            battleground.minLevel = update.minLevel;
+            battleground.maxLevel = update.maxLevel;
+            battleground.instanceId = update.instanceId;
+            battleground.status = update.status;
+            battleground.averageWaitMs = update.averageWaitMs;
+            battleground.timeInQueueMs = update.timeInQueueMs;
+            battleground.inviteTimeoutMs = update.inviteTimeoutMs;
+            battleground.mapId = update.mapId;
+            battleground.queued = update.status == 1 || update.status == 2;
+            battleground.ready = update.status == 2;
             battleground.hidden = false;
-            if (status == 2) {
-                battleground.mapId = r.u32();
-                r.u64();                    // random queue ID
-                r.u32();                    // invite timeout
-            } else if (status == 3) {
-                battleground.mapId = r.u32();
-                r.u64();                    // random queue ID
-                r.u32();                    // shutdown timer
-                r.u32();                    // start timer
-                r.u8();                     // arena faction
-            } else if (status == 1) {
-                r.u32(); r.u32();           // average and actual wait
-            }
             return true;
         }
         case SMSG_CONVERT_RUNE: {
