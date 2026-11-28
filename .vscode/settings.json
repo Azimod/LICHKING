@@ -1,3 +1,4 @@
 {
-    "cmake.sourceDirectory": "/workspaces/WoW3DS/converter"
+    "cmake.sourceDirectory": "/workspaces/LICHKING/converter",
+    "chat.permissions.default": "autoApprove"
 }

@@ -197,7 +197,7 @@ struct ItemInfo {
     uint32_t inventoryType = 0, itemLevel = 0, requiredLevel = 0, maxStack = 1, containerSlots = 0;
     uint32_t armor = 0, delayMs = 0, bonding = 0, maxDurability = 0;
     float dmgMin = 0, dmgMax = 0;
-    uint32_t spellId[5] = {0, 0, 0, 0, 0}, spellTrigger[5] = {0, 0, 0, 0, 0};   // trigger 0 = on use
+    uint32_t spellId[5] = {0, 0, 0, 0, 0}, spellTrigger[5] = {0, 0, 0, 0, 0};   // triggers 0 and 5 are usable
     // UI stage 12: the item's own cooldowns of its spells (ms, -1 = the spell's), category (potions share one)
     int32_t spellCooldown[5] = {-1, -1, -1, -1, -1}, spellCatCooldown[5] = {-1, -1, -1, -1, -1};
     uint32_t spellCategory[5] = {0, 0, 0, 0, 0};
