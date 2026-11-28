@@ -646,6 +646,8 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             map_ = r.u32();
             float x = r.f32(), y = r.f32(), z = r.f32(), o = r.f32();
             if (r.bad) return true;
+            questStatus_.clear();
+            statusAskedMs_.clear();
             const bool byTransport = transferTransportEntry_ != 0;
             // The server has confirmed a passenger transfer. Keep that already-known ship even if the destination
             // map does not immediately re-announce it; discard the rest of the old world's objects as usual.

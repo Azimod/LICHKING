@@ -119,6 +119,7 @@ bool questMarkGrey(uint32_t st) {
 }
 
 void GameSession::invalidateQuestStatuses() {
+    questStatus_.clear();
     statusRefreshPending_ = true;
 }
 

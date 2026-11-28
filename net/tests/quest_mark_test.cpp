@@ -92,6 +92,7 @@ int main() {
     game.questDialog.npc = npcGuid;
     game.questDialog.quest = 7;
     game.acceptQuest(2100);
+    assert(game.questGiverStatus(npcGuid) == 0);
     game.update(2100);
     game.update(6999);
     assert(statusQueries == 1);
@@ -140,4 +141,24 @@ int main() {
     game.update(27100);
     game.update(32000);
     assert(statusQueries == 7);
+
+    Writer currentStatus;
+    currentStatus.u64(npcGuid);
+    currentStatus.u8(8);
+    assert(game.handle(0x183, currentStatus.b, 32001));
+    assert(game.questGiverStatus(npcGuid) == 8);
+
+    Writer newWorld;
+    newWorld.u32(1);
+    newWorld.f32(0); newWorld.f32(0); newWorld.f32(0); newWorld.f32(0);
+    assert(game.handle(0x03E, newWorld.b, 32002));
+    assert(game.questGiverStatus(npcGuid) == 0);
+
+    create(me, 4, true, 0, {{UF::UNIT_HEALTH, 100}, {UF::UNIT_MAXHEALTH, 100},
+                            {UF::UNIT_FACTIONTEMPLATE, 1}});
+    game.objects.setSelf(me);
+    create(npcGuid, 3, false, 5, {{UF::UNIT_HEALTH, 100}, {UF::UNIT_MAXHEALTH, 100},
+                                  {UF::UNIT_NPC_FLAGS, 2}, {UF::UNIT_FACTIONTEMPLATE, 2}});
+    game.update(32003);
+    assert(statusQueries == 8);
 }
