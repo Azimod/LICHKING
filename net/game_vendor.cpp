@@ -2,13 +2,14 @@
 //
 // Layouts from TrinityCore 3.3.5a:
 //   CMSG_LIST_INVENTORY u64 vendor -> SMSG_LIST_INVENTORY: u64 vendor, u8 count, count x {u32 slot (visible rows, from 1),
-//     u32 item, u32 display, i32 max count (0xFFFFFFFF unlimited), u32 price, u32 max durability, u32 buy count, u32 extended cost};
+//     u32 item, u32 display, i32 max count (0xFFFFFFFF unlimited), u32 price, u32 max durability, u32 buy count,
+//     optionally u32 extended cost};
 //     count 0 is followed by a u8 error (0 = "vendor has no inventory") (WorldSession::SendListInventory).
 //   CMSG_BUY_ITEM: u64 vendor, u32 item, u32 vendor slot, u32 count, u8 0 (Player::BuyItemFromVendor);
 //     SMSG_BUY_ITEM: u64 vendor, u32 slot, u32 new stock, u32 bought; SMSG_BUY_FAILED: u64 vendor, u32 item, u8 BuyResult.
-//   CMSG_SELL_ITEM: u64 vendor, u64 item, u8 count (0 = the whole stack); success has no answer (the item goes to
+//   CMSG_SELL_ITEM: u64 vendor, u64 item, u32 count (0 = the whole stack); success has no answer (the item goes to
 //     a buyback slot and the money field changes), SMSG_SELL_ITEM: u64 vendor, u64 item, u8 SellResult on failure.
-//   CMSG_BUYBACK_ITEM: u64 vendor, u32 slot (69 .. 80 = BUYBACK_SLOT_START + index);
+//   CMSG_BUYBACK_ITEM: u64 vendor, u32 slot (74 .. 85 = BUYBACK_SLOT_START + index);
 //   CMSG_REPAIR_ITEM: u64 npc, u64 item (0 = everything) (WorldSession::HandleRepairItemOpcode).
 // Buyback slots: PLAYER_FIELD_VENDORBUYBACK_SLOT_1 (0x270, 12 GUIDs), PLAYER_FIELD_BUYBACK_PRICE_1 (0x4CA, 12 prices).
 // Trainers (WorldSession::SendTrainerList / SendTrainerSpellHelper / HandleTrainerBuySpellOpcode):
@@ -33,7 +34,7 @@ enum : uint16_t {
     SMSG_PLAYERBINDERROR = 0x1B6, SMSG_BINDER_CONFIRM = 0x2EB, SMSG_BINDPOINTUPDATE = 0x155,
 };
 constexpr uint16_t kBuybackGuid1 = 0x270, kBuybackPrice1 = 0x4CA;
-constexpr uint32_t kBuybackSlotStart = 69, kBuybackSlots = 12;
+constexpr uint32_t kBuybackSlotStart = 74, kBuybackSlots = 12;
 constexpr uint32_t kNpcRepair = 0x4000;
 
 const char* buyErrorText(uint8_t e) {
@@ -98,7 +99,7 @@ bool GameSession::sellItem(const InvItem& it, uint32_t nowMs) {
     Writer w;
     w.u64(vendor.npc);
     w.u64(it.guid);
-    w.u8(0);   // the whole stack
+    w.u32(0);   // the whole stack
     send(CMSG_SELL_ITEM, w.b, nowMs);
     sound("coin");
     if (pendingSells_.size() >= 8) pendingSells_.erase(pendingSells_.begin());
@@ -225,13 +226,19 @@ bool GameSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs) {
             if (n == 0) {
                 v.noInventory = true;
             } else {
-                if ((size_t)n * 32 > r.left()) return true;
+                constexpr size_t kItemSizeWithoutExtendedCost = 28;
+                constexpr size_t kItemSizeWithExtendedCost = 32;
+                const size_t remaining = r.left();
+                const size_t withoutExtendedCost = (size_t)n * kItemSizeWithoutExtendedCost;
+                const size_t withExtendedCost = (size_t)n * kItemSizeWithExtendedCost;
+                if (remaining != withoutExtendedCost && remaining != withExtendedCost) return true;
+                const bool hasExtendedCost = remaining == withExtendedCost;
                 for (uint8_t i = 0; i < n; ++i) {
                     VendorItem it;
                     it.slot = r.u32(); it.entry = r.u32(); it.displayId = r.u32();
                     it.stock = static_cast<uint32_t>(static_cast<int32_t>(r.u32()));
                     it.price = r.u32(); it.maxDurability = r.u32(); it.buyCount = std::max<uint32_t>(1, r.u32());
-                    it.extendedCost = r.u32();
+                    it.extendedCost = hasExtendedCost ? r.u32() : 0;
                     v.items.push_back(it);
                     itemInfo(it.entry);   // names for the window
                 }

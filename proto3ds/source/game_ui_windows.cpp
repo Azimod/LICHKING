@@ -298,11 +298,16 @@ void GameUi::drawVendor(w3n::GameSession& g, const Input& in) {
     } else {
         std::vector<w3n::BuybackItem> bb = g.buybackItems();
         const int count = (int)bb.size();
-        pageOf(count);
+        const int pages = pageOf(count);
         if (!count) list_.text(10, top + 6, tr("Nothing sold here yet.", "Вы ещё ничего не продали."), kGrey, true, Font::Normal);
-        for (int r = 0; r < rows && r < count; ++r) rowBox(r, r, bb[r].entry, bb[r].count, bb[r].price, bb[r].price > g.money(), "", true);
+        for (int r = 0; r < rows; ++r) {
+            const int idx = vendorPage_ * rows + r;
+            if (idx >= count) break;
+            rowBox(r, idx, bb[idx].entry, bb[idx].count, bb[idx].price, bb[idx].price > g.money(), "", true);
+        }
         if (vendorSel_ >= 0) btn(2, by, 90, 22, tr("Buy back", "Выкупить"), Act::VendorBuyback, 0, Style::Primary, Font::Small);
         else list_.text(6, by + 6, tr("tap an item to buy it back", "выберите, что выкупить"), kGrey);
+        pager(by, vendorPage_, pages);
     }
 }
 

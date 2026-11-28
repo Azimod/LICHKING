@@ -1302,11 +1302,18 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             selTapped_ = true;
             break;
         case Act::PagePrev:
-            if (panel(g) == Panel::Vendor) vendorPage_ = std::max(0, vendorPage_ - 1);
+            if (panel(g) == Panel::Vendor) {
+                const int oldPage = vendorPage_;
+                vendorPage_ = std::max(0, vendorPage_ - 1);
+                if (vendorPage_ != oldPage) vendorSel_ = -1;
+            }
             else page_ = std::max(0, page_ - 1);
             break;
         case Act::PageNext:
-            if (panel(g) == Panel::Vendor) ++vendorPage_;
+            if (panel(g) == Panel::Vendor) {
+                ++vendorPage_;
+                vendorSel_ = -1;
+            }
             else ++page_;
             break;
         case Act::BarCell: useSlot(g, in, arg, out); break;

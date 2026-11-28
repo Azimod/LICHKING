@@ -662,8 +662,7 @@ void GameSession::destroyItem(const InvItem& it, uint32_t nowMs) {
     Writer w;
     w.u8(it.bag);
     w.u8(it.slot);
-    w.u8((uint8_t)std::min<uint32_t>(it.count, 255));
-    w.u8(0); w.u8(0); w.u8(0);   // unused
+    w.u32(0);   // zero destroys the whole stack
     send(CMSG_DESTROYITEM, w.b, nowMs);
 }
 
