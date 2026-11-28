@@ -22,7 +22,9 @@ jobs:
       - name: Build 3DSX
         working-directory: proto3ds
         run: |
-          make || true
+          set -euo pipefail
+          make
+          test -s w3dproto.3dsx
 
       - name: Upload 3DS artifacts
         uses: actions/upload-artifact@v4
@@ -30,6 +32,8 @@ jobs:
           name: wotlk-3ds
           path: |
             proto3ds/w3dproto.3dsx
+            proto3ds/w3dproto.smdh
+            proto3ds/w3dproto.elf
           if-no-files-found: error
 
   build-converter-win:
