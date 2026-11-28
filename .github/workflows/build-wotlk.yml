@@ -25,7 +25,7 @@ jobs:
         working-directory: proto3ds
         run: |
           set -eu
-          make
+          make all
           test -s w3dproto.3dsx
 
       - name: Upload 3DS artifacts
