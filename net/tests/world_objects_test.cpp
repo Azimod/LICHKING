@@ -159,6 +159,65 @@ int main() {
         CHECK(!ot.find(unit) && ot.find(go));
     }
 
+    // --------------------------------------------------------------- Pilgrim's Bounty wild turkey
+    {
+        ObjectTable ot;
+        constexpr uint32_t turkeyEntry = 32820;
+        constexpr uint32_t turkeyDisplay = 90001;  // synthetic display id for this packet-level regression
+        const uint64_t turkeyGuid = 0xF130000000000009ull;
+        Writer update;
+        update.u32(9);  // the event unit is the ninth CREATE2 block in this packet
+        for (uint32_t i = 0; i < 9; ++i) {
+            const uint64_t guid = 0xF130000000000001ull + i;
+            update.u8(3);  // CREATE2
+            update.packedGuid(guid);
+            update.u8(3);  // unit
+            update.u16(0x0020 | 0x0010);  // UPDATEFLAG_LIVING | UPDATEFLAG_LOWGUID
+            MovementInfo movement;
+            movement.time = 1000 + i;
+            movement.x = 100.0f + i;
+            movement.y = 200.0f;
+            movement.z = 10.0f;
+            writeMovementInfo(update, movement);
+            for (int speed = 0; speed < 9; ++speed) update.f32((float)speed + 0.5f);
+            update.u32(i + 1);
+            fields(update, {{3, i == 8 ? turkeyEntry : 1000 + i},
+                            {24, 100}, {32, 100}, {54, 10}, {59, 0x00000020}});
+        }
+        CHECK(ot.handle(ObjOp::SMSG_UPDATE_OBJECT, update.b, 2000));
+        CHECK(ot.stats.createdUnits == 9 && ot.find(turkeyGuid));
+        CHECK(ot.find(turkeyGuid) && ot.find(turkeyGuid)->entry() == turkeyEntry);
+        CHECK(ot.find(turkeyGuid) && ot.find(turkeyGuid)->displayId() == 0);
+        CHECK(ot.find(turkeyGuid) && ot.find(turkeyGuid)->hasPos && ot.find(turkeyGuid)->mv.x == 108.0f);
+
+        CHECK(valuesBlock(ot, turkeyGuid, {{67, turkeyDisplay}, {68, turkeyDisplay}, {79, 1}, {82, 0x60}}, 2100));
+        const WorldObject* turkey = ot.find(turkeyGuid);
+        CHECK(turkey && turkey->displayId() == turkeyDisplay &&
+              turkey->field(UF::UNIT_NATIVEDISPLAYID) == turkeyDisplay && turkey->field(UF::UNIT_DYNAMIC_FLAGS) == 1);
+        CHECK(turkey && turkey->field(UF::UNIT_NPC_FLAGS) == 0x60);
+        CHECK(!UF::unitHasSpiritNpcFlags(0x20 | 0x40));
+        CHECK(UF::unitHasSpiritNpcFlags(UF::UNIT_NPC_FLAG_SPIRIT_HEALER));
+        CHECK(UF::unitHasSpiritNpcFlags(UF::UNIT_NPC_FLAG_SPIRIT_GUIDE));
+
+        Writer query;
+        query.u32(turkeyEntry);
+        query.cstr("Wild Turkey");
+        query.cstr(""); query.cstr(""); query.cstr("");
+        query.cstr("");  // subname
+        query.cstr("");  // icon
+        query.u32(0);    // type flags
+        query.u32(1);    // beast
+        query.u32(0);    // family
+        query.u32(0);    // normal rank
+        query.u32(0); query.u32(0);  // kill credits
+        query.u32(turkeyDisplay); query.u32(0); query.u32(0); query.u32(0);  // CreatureDisplayInfo ids
+        CHECK(ot.handle(ObjOp::SMSG_CREATURE_QUERY_RESPONSE, query.b, 2200));
+        turkey = ot.find(turkeyGuid);
+        CHECK(turkey && turkey->name == "Wild Turkey" && turkey->creatureType == 1 && turkey->rank == 0);
+        CHECK(turkey && turkey->entry() == turkeyEntry && turkey->displayId() == turkeyDisplay);
+        CHECK(ot.stats.creatureAnswers == 1);
+    }
+
     // ---------------------------------------------------------------- elevator
     {
         ObjectTable ot;

@@ -12,6 +12,10 @@
 
 #include "world.h"
 
+inline float creatureFinalOpacity(float fade, bool spiritNpc) {
+    return spiritNpc && fade > 0.5f ? 0.5f : fade;
+}
+
 // Weapon in the main hand: picks the attack, ready, parry animations.
 enum class CreatureWeapon : uint8_t { Unarmed = 0, OneHand, TwoHand, TwoHandLoose, Bow, Rifle, Thrown };
 // What a spell release looks like: a spell (hands), or a shot / throw.

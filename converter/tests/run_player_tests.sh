@@ -52,4 +52,5 @@ g++ -std=c++20 -O1 -g -fsanitize=address,undefined -I"$T/../../common" "$T/char_
 "$B/w3dpreview" "$OUT/p.w3dp" "$OUT/prev" --player 1 0 0 0 4 7 2 | head -1
 "$B/w3dpreview" "$OUT/p.w3dp" "$OUT/prev" --player 1 0 0 0 4 7 2 --equip 4=7101,7=7002 | head -1 | grep -q "7 layers"   # worn armour in the preview
 "$B/w3dpreview" "$OUT/p-alt.w3dp" "$OUT/prev-alt" --player 1 0 0 0 4 7 2 | head -1
+bash "$T/../../proto3ds/tests/run_creature_opacity.sh"
 echo "PLAYER TESTS: PASS"

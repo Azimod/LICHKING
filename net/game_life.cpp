@@ -33,7 +33,6 @@ SMSG_SHOW_BANK = 0x1B8, SMSG_PETITION_SHOWLIST = 0x1BC, CMSG_RECLAIM_CORPSE = 0x
     SMSG_DURABILITY_DAMAGE_DEATH = 0x2BD,
 };
 constexpr uint32_t kPlayerFlagGhost = 0x10;          // PLAYER_FLAGS_GHOST
-constexpr uint32_t kNpcSpiritHealer = 0x20 | 0x40;   // UNIT_NPC_FLAG_SPIRITHEALER | SPIRITGUIDE
 constexpr uint32_t kNpcGossip = 0x1, kNpcQuestGiver = 0x2, kNpcTrainer = 0x10, kNpcVendor = 0x80;
 constexpr uint8_t kGossipIconVendor = 1;
 constexpr uint32_t kNpcFlightMaster = 0x8, kNpcBanker = 0x100, kNpcAuctioneer = 0x1000;   // UI stage 6
@@ -119,7 +118,8 @@ void GameSession::updateLife(uint32_t nowMs) {
         const MovementInfo& me2 = mover.info();
         float bestD2 = 1e18f;
         for (auto& [g, o] : objects.all()) {
-            if (o.type != ObjType::Unit || !o.hasPos || o.dead() || !(o.field(UF::UNIT_NPC_FLAGS) & kNpcSpiritHealer)) continue;
+            if (o.type != ObjType::Unit || !o.hasPos || o.dead() ||
+                !UF::unitHasSpiritNpcFlags(o.field(UF::UNIT_NPC_FLAGS))) continue;
             const float dx = o.mv.x - me2.x, dy = o.mv.y - me2.y, d2 = dx * dx + dy * dy;
             if (d2 >= bestD2) continue;
             bestD2 = d2;
@@ -239,9 +239,9 @@ const char* GameSession::useVerb(const WorldObject& o) const {
     if (o.dead()) return !ghost && (o.field(UF::UNIT_DYNAMIC_FLAGS) & 1) ? "Loot" : nullptr;
     uint32_t f = o.field(UF::UNIT_NPC_FLAGS);
     if (!f) return nullptr;
-    const bool spiritHealer = ghost && (f & kNpcSpiritHealer);
+    const bool spiritHealer = ghost && UF::unitHasSpiritNpcFlags(f);
     if (!spiritHealer && (hostileToPlayer(o) || (uint8_t)reactionOf(o) < (uint8_t)Rank::Neutral)) return nullptr;
-    if (ghost) return (f & kNpcSpiritHealer) ? "Talk" : nullptr;
+    if (ghost) return UF::unitHasSpiritNpcFlags(f) ? "Talk" : nullptr;
     uint32_t qs = questGiverStatus(o.guid);
     if (qs == QuestMark::LowLevelAvailable || qs == QuestMark::LowLevelRewardRep ||
         qs == QuestMark::LowLevelAvailableRep || qs == QuestMark::RewardRep ||
@@ -313,7 +313,7 @@ void GameSession::selectGossipQuest(size_t i, uint32_t nowMs) {
 std::string GameSession::interact(uint64_t guid, const float pos[3], uint32_t nowMs) {
     const Life l = life();
     const WorldObject* t = guid ? objects.find(guid) : nullptr;
-    const bool healer = t && t->isUnitLike() && (t->field(UF::UNIT_NPC_FLAGS) & kNpcSpiritHealer) && !t->dead();
+    const bool healer = t && t->isUnitLike() && UF::unitHasSpiritNpcFlags(t->field(UF::UNIT_NPC_FLAGS)) && !t->dead();
     if (l == Life::Dead) return "You are dead (release your spirit first)";
     if (l == Life::Ghost && !healer) {
         if (canReclaim(pos, nowMs)) { reclaimCorpse(nowMs); return ""; }
@@ -507,7 +507,7 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
             // page); a menu without options goes straight to the confirmation (Accept = CMSG_SPIRIT_HEALER_ACTIVATE).
             if (life() == Life::Ghost) {
                 const WorldObject* npc = objects.find(gossip.npc);
-                if (npc && (npc->field(UF::UNIT_NPC_FLAGS) & kNpcSpiritHealer)) {
+                if (npc && UF::unitHasSpiritNpcFlags(npc->field(UF::UNIT_NPC_FLAGS))) {
                     if (!gossip.options.empty()) {
                         selectGossip(0, nowMs);
                     } else {

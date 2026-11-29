@@ -684,8 +684,8 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
             const uint32_t age = nowMs - u.shownMs;
             float f = fadeIn && age < kFadeMs ? (float)age / (float)kFadeMs : 1.0f;
             if (fadeIn) f = std::min(f, c.farFade);
-            ci.fade = f >= 0.97f ? 1.0f : f;
-            if (c.ghost) { ci.fade = std::min(ci.fade, 0.5f); ci.tint = 0x00FFC890u; }   // 6.62: R 0x90, G 0xC8, B 0xFF
+            ci.fade = creatureFinalOpacity(f >= 0.97f ? 1.0f : f, c.ghost);
+            if (c.ghost) ci.tint = 0x00FFC890u;   // 6.62: R 0x90, G 0xC8, B 0xFF
         }
         ci.guid = c.guid;
         ci.pos[0] = c.pos[0]; ci.pos[1] = c.pos[1]; ci.pos[2] = c.pos[2];

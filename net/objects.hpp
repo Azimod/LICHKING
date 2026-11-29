@@ -53,6 +53,7 @@ enum : uint16_t {
     // WotLK no longer stores aura slots in update fields; aura state comes from aura packets.
     UNIT_FIELD_AURA = 0xFFFF, UNIT_FIELD_AURAFLAGS = 0xFFFF,
     UNIT_FIELD_AURALEVELS = 0xFFFF, UNIT_FIELD_AURAAPPLICATIONS = 0xFFFF,
+    UNIT_NPC_FLAG_SPIRIT_HEALER = 0x00004000, UNIT_NPC_FLAG_SPIRIT_GUIDE = 0x00008000,
     // items and bags
     ITEM_FIELD_OWNER = 6, ITEM_FIELD_CONTAINED = 8, ITEM_FIELD_STACK_COUNT = 14, ITEM_FIELD_ENCHANTMENT = 22,
     ITEM_FIELD_ENCHANTMENT_STRIDE = 3, ITEM_FIELD_ENCHANTMENT_COUNT = 12, ITEM_FIELD_DURABILITY = 60,
@@ -65,6 +66,9 @@ enum : uint16_t {
     GAMEOBJECT_TYPE_ID = 18, // local cache slot; not sent in WotLK update fields
 };
 constexpr uint32_t UNIT_DYNFLAG_DEAD = 0x20;
+constexpr bool unitHasSpiritNpcFlags(uint32_t flags) {
+    return (flags & (UNIT_NPC_FLAG_SPIRIT_HEALER | UNIT_NPC_FLAG_SPIRIT_GUIDE)) != 0;
+}
 }
 
 

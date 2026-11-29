@@ -75,8 +75,8 @@ for k, g in enumerate(human_geosets):
     v, t = box(0, k * 0.3, 1, 0.1, 0)
     base = len(verts); verts += v
     subs.append((g, len(tris), len(t))); tris += [base + i for i in t]
-human = m2("HumanMale", verts, tris, subs, [(k, 0, 1 if g in (1, 5) else 0) for k, g in enumerate(human_geosets)],
-           [(1, ""), (6, "")], [0, 1], [(0, 0)], [(-1, (0, 0, 0), {})], [(0, 0, 0, 1000, 0.0)], [],
+human = m2("HumanMale", verts, tris, subs, [(k, 1 if g in (1, 5) else 0, 0) for k, g in enumerate(human_geosets)],
+           [(1, ""), (6, "")], [0, 1], [(0, 0), (0, 1)], [(-1, (0, 0, 0), {})], [(0, 0, 0, 1000, 0.0)], [],
            attachments=[(0, 0, (0.0, 0.4, 1.0)), (1, 0, (0.1, -0.3, 1.0)), (2, 0, (0.1, 0.3, 1.0)), (5, 0, (0.0, -0.2, 1.4)),
                         (6, 0, (0.0, 0.2, 1.4)), (11, 0, (0.0, 0.0, 1.7)), (11, 0, (9.0, 9.0, 9.0)), (77, 0, (1.0, 1.0, 1.0))])
 write("Character/Human/Male/HumanMale.m2", human)
