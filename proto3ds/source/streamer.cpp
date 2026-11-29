@@ -2132,7 +2132,9 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
             g_done.push_back(j);
         }
     }
-    for (;;) {
+    const u64 doneStart = svcGetSystemTick();
+    for (uint32_t doneCount = 0; doneCount < 8; ++doneCount) {
+        if (!g_boost && doneCount && ticksToMs(svcGetSystemTick() - doneStart) >= 2.0) break;
         LightLock_Lock(&g_lock);
         Job* j = nullptr;
         if (!g_done.empty()) { j = g_done.front(); g_done.pop_front(); }

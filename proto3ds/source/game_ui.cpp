@@ -1346,19 +1346,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 8: gamePage_ = false; out.showDebug = true; break;
                 case 9: out.quit = true; break;
                 case 13: out.characters = true; break;
-                case 14: {
-                    bool found = false;
-                    for (const w3n::InvItem& item : g.inventory()) {
-                        if (item.entry == 6948 && !item.equipped()) {
-                            g.useItem(item, now);
-                            found = true;
-                            break;
-                        }
-                    }
-                    if (!found) g.fail(tr("No Hearthstone in your bags.", "В сумках нет Камня возвращения."), now);
-                    break;
-                }
-                case 15: g.sendChat(w3n::Chat::Say, ".st", "", now); break;
+                case 14: g.useHearthstone(now); break;
+                case 15: g.requestUnstuck(now); break;
                 case 10: setTab(Tab::Map); break;
                 case 11: setTab(Tab::Social); break;
                 case 12: open_ = Panel::Pet; petFeedList_ = false; petSel_ = -1; break;

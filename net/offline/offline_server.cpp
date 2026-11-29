@@ -638,11 +638,14 @@ void OfflineSession::sendItemQuery(uint32_t entry) {
     w.u32(entry);
     w.u32(t->cls);
     w.u32(t->subclass);
+    w.u32(0);                 // sound override subclass
     w.cstr(t->name);
     w.cstr(""); w.cstr(""); w.cstr("");
     w.u32(t->displayId);
     w.u32(t->quality);
     w.u32(0);                 // flags
+    w.u32(0);                 // flags extra
+    w.u32(1);                 // buy count
     w.u32(t->buyPrice);
     w.u32(t->sellPrice);
     w.u32(t->inventoryType);
@@ -654,8 +657,9 @@ void OfflineSession::sendItemQuery(uint32_t entry) {
     w.u32(0);                 // max count
     w.u32(t->maxStack);
     w.u32(0);                 // container slots
-    for (int i = 0; i < 10; ++i) { w.u32(0); w.u32(0); }   // stats
-    for (int i = 0; i < 5; ++i) {
+    w.u32(0);                 // stats count
+    w.u32(0); w.u32(0);       // scaling stat distribution / value
+    for (int i = 0; i < 2; ++i) {
         w.f32(i == 0 ? t->dmgMin : 0.0f);
         w.f32(i == 0 ? t->dmgMax : 0.0f);
         w.u32(0);             // damage school
@@ -671,7 +675,7 @@ void OfflineSession::sendItemQuery(uint32_t entry) {
     w.u32(0); w.u32(0); w.u32(0);   // page text, language, page material
     w.u32(0);                 // start quest
     w.u32(0);                 // lock id
-    for (int i = 0; i < 5; ++i) w.u32(0);   // material, sheath, random property, block, item set
+    for (int i = 0; i < 6; ++i) w.u32(0);   // material, sheath, random property/suffix, block, item set
     w.u32(t->inventoryType ? 60u : 0u);     // max durability
     send(SMSG_ITEM_QUERY_SINGLE_RESPONSE, w.b);
 }

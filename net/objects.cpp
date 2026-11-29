@@ -1,5 +1,6 @@
 #include "objects.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -78,7 +79,13 @@ void WorldObject::positionAt(uint32_t nowMs, float out[3], float* orient) const 
     }
     if (pathActive && pathSmooth && path.size() >= 3) {
         const size_t segs = path.size() - 1;
-        std::vector<float> cum(segs + 1, 0.0f);
+        std::array<float, 258> localCum{};
+        std::vector<float> overflowCum;
+        float* cum = localCum.data();
+        if (segs + 1 > localCum.size()) {
+            overflowCum.resize(segs + 1);
+            cum = overflowCum.data();
+        }
         for (size_t s = 0; s < segs; ++s) cum[s + 1] = cum[s] + crSegLength(path, s);
         float t = pathDurMs ? (float)(int32_t)(nowMs - pathStartMs) / (float)pathDurMs : 1.0f;
         t = std::fmin(std::fmax(t, 0.0f), 1.0f);

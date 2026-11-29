@@ -209,8 +209,10 @@ struct ItemInfo {
     bool openable() const { return (flags & 0x4) != 0 || lockId != 0; }   // ITEM_FLAG_LOOTABLE / locked: "Right click to open"
     bool missing = false;               // the server does not know the entry
     bool usable() const;                // has an on-use spell (food, potions, hearthstone ...)
-    bool equippable() const { return inventoryType != 0; }   // bags (18) go into the bag slots
+    bool equippable() const { return inventoryType >= 1 && inventoryType <= 28; }   // bags (18) go into the bag slots
+    bool needsUseAction() const { return cls == 0 || usable() || (!equippable() && !openable()); }
 };
+inline bool itemNeedsUseAction(const ItemInfo* info) { return !info || info->needsUseAction(); }
 const char* itemQualityName(uint32_t q);
 const char* itemSubclassName(uint32_t cls, uint32_t subclass);   // "Sword", "Leather", "" ...
 // The original's tooltip as text lines (stage 5.15): binding, slot / type, damage and speed, armor, stats,
@@ -315,7 +317,7 @@ struct TrainerWindow {
 };
 
 // One of the 12 buyback slots (PLAYER_FIELD_VENDORBUYBACK_SLOT_1, PLAYER_FIELD_BUYBACK_PRICE_1).
-struct BuybackItem { uint32_t slot = 0; uint64_t guid = 0; uint32_t entry = 0, count = 1, price = 0; };
+struct BuybackItem { uint32_t slot = 0; uint64_t guid = 0; uint32_t entry = 0, count = 1, price = 0, timestamp = 0; };
 
 // ---------------------------------------------------------------- quests (stage 5.14)
 // Quest giver marks (SMSG_QUESTGIVER_STATUS, WotLK DialogStatus).
@@ -658,6 +660,7 @@ public:
     static constexpr size_t kChatKeep = 64;
     // Sends CMSG_MESSAGECHAT in the player's racial language. type Whisper needs 'to', Channel the channel name.
     void sendChat(uint8_t type, const std::string& text, const std::string& to, uint32_t nowMs);
+    void requestUnstuck(uint32_t nowMs);  // server-compatible .start chat fallback
     // A typed line: "/s text", "/y", "/p", "/g", "/w Name text", "/e text", "/1 text" (channel 1 = first joined),
     // anything else = say. Returns false (and adds a local line) if it cannot be sent.
     bool sendTyped(const std::string& line, uint32_t nowMs);
@@ -782,6 +785,7 @@ public:
     uint32_t money() const;                            // PLAYER_FIELD_COINAGE (copper)
     uint32_t freeBagSlots() const;
     void useItem(const InvItem& it, uint32_t nowMs, const WorldObject* forced = nullptr);   // forced: the object a quest item goes on (6.75)   // CMSG_USE_ITEM on self, or on the selected unit / object when its spell needs a target
+    bool useHearthstone(uint32_t nowMs);
     uint32_t itemTargetSpell(uint32_t entry) const;    // the on-use spell when it needs a target (quest items used on a creature), else 0
     // 7.16: an item used on another item (Shiny Bauble on the fishing pole, a weapon oil, a sharpening stone, a poison):
     // the on-use spell, the items it fits in the bags / equipment (worn first) and CMSG_USE_ITEM with TARGET_FLAG_ITEM.

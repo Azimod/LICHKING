@@ -173,6 +173,10 @@ void GameSession::sendChat(uint8_t type, const std::string& text, const std::str
     send(CMSG_MESSAGECHAT, w.b, nowMs);
 }
 
+void GameSession::requestUnstuck(uint32_t nowMs) {
+    sendChat(Chat::Say, ".start", "", nowMs);
+}
+
 void GameSession::addSystem(const std::string& text, uint32_t nowMs) {
     ChatLine l;
     l.ms = nowMs;

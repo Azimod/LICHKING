@@ -888,9 +888,11 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
     const int by = kTabY - 24;
     const w3n::ItemInfo* info = sel ? g.itemInfoIfKnown(sel->entry) : nullptr;
     int x = 2;
-    if (sel && info && info->usable()) {
+    if (sel && w3n::itemNeedsUseAction(info)) {
         btn(x, by, 50, 22, tr("Use", "Исп."), Act::Use, 0, Style::Primary, Font::Small); x += 52;
-        btn(x, by, 50, 22, tr("Bind", "Кнопка"), Act::BindItem, 0, Style::Normal, Font::Small); x += 52;
+        if (info && info->usable()) {
+            btn(x, by, 50, 22, tr("Bind", "Кнопка"), Act::BindItem, 0, Style::Normal, Font::Small); x += 52;
+        }
     } else if (sel && info && info->openable() && !info->lockId) {
         btn(x, by, 50, 22, tr("Open", "Откр."), Act::OpenItem, 0, Style::Primary, Font::Small); x += 52;
     }

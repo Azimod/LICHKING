@@ -534,7 +534,8 @@ bool GameSession::itemOnItemTarget(const InvItem& source, InvItem* out) const {
 }
 
 void GameSession::useItem(const InvItem& it, uint32_t nowMs, const WorldObject* forced) {
-    const uint32_t useSpell = itemUseSpell(itemInfoIfKnown(it.entry));
+    const uint32_t knownUseSpell = itemUseSpell(itemInfoIfKnown(it.entry));
+    const uint32_t useSpell = knownUseSpell ? knownUseSpell : (it.entry == 6948 ? 8690 : 0);
     // 7.07: "This Item Begins a Quest" without a spell of its own (A Mysterious Message, Kodo Hide Bag ...): the original client asks
     // the item itself for its quest - CMSG_QUESTGIVER_QUERY_QUEST u64 item, u32 quest, u8 RespondToGiver
     // takes an item guid; Item::HasQuest = StartQuest) and the server answers with the quest's details. CMSG_USE_ITEM on such an
@@ -573,6 +574,22 @@ void GameSession::useItem(const InvItem& it, uint32_t nowMs, const WorldObject* 
         writeUseItemTarget(w, 0);
     }
     send(CMSG_USE_ITEM, w.b, nowMs);
+}
+
+bool GameSession::useHearthstone(uint32_t nowMs) {
+    const uint32_t cooldown = std::max(itemCooldownLeftMs(6948, nowMs), cooldownLeftMs(8690, nowMs));
+    if (cooldown) {
+        fail("Hearthstone is on cooldown for " + std::to_string((cooldown + 999) / 1000) + " s.", nowMs);
+        return false;
+    }
+    for (const InvItem& item : inventory()) {
+        if (item.entry == 6948 && !item.equipped()) {
+            useItem(item, nowMs);
+            return true;
+        }
+    }
+    fail("No Hearthstone in your bags.", nowMs);
+    return false;
 }
 
 // 7.16: use an item on another one (TARGET_FLAG_ITEM 0x10).
@@ -779,8 +796,14 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             i.maxStack = r.u32();
             i.containerSlots = r.u32();
             if (r.bad) return true;         // the name and the basics are what the UI needs: keep going only if complete
-            for (int k = 0; k < 10; ++k) { i.statType[k] = (int32_t)r.u32(); i.statValue[k] = (int32_t)r.u32(); }
-            for (int k = 0; k < 5; ++k) {
+            const uint32_t statsCount = r.u32();
+            if (statsCount > 10) return true;
+            for (uint32_t k = 0; k < statsCount; ++k) {
+                i.statType[k] = (int32_t)r.u32();
+                i.statValue[k] = (int32_t)r.u32();
+            }
+            r.u32(); r.u32();               // scaling stat distribution / value
+            for (int k = 0; k < 2; ++k) {
                 float mn = r.f32(), mx = r.f32();
                 r.u32();                    // damage school
                 if (k == 0) { i.dmgMin = mn; i.dmgMax = mx; }
@@ -803,8 +826,7 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             r.u32(); r.u32(); r.u32();      // page text, language, page material
             i.startQuest = r.u32();
             i.lockId = r.u32();
-            for (int k = 0; k < 5; ++k) r.u32();    // material, sheath, random property, block, item set
-            // (stage 5.15 fix: 10 fields, not 11 - the max durability used to be read from the Area field)
+            for (int k = 0; k < 6; ++k) r.u32();    // material, sheath, random property/suffix, block, item set
             i.maxDurability = r.u32();
             if (r.bad) {   // shorter than vMaNGOS writes it: keep the head, drop what came after the stats
                 ItemInfo head;

@@ -11,7 +11,7 @@
 //     a buyback slot and the money field changes), SMSG_SELL_ITEM: u64 vendor, u64 item, u8 SellResult on failure.
 //   CMSG_BUYBACK_ITEM: u64 vendor, u32 slot (74 .. 85 = BUYBACK_SLOT_START + index);
 //   CMSG_REPAIR_ITEM: u64 npc, u64 item (0 = everything) (WorldSession::HandleRepairItemOpcode).
-// Buyback slots: PLAYER_FIELD_VENDORBUYBACK_SLOT_1 (0x270, 12 GUIDs), PLAYER_FIELD_BUYBACK_PRICE_1 (0x4CA, 12 prices).
+// Buyback fields: 12 GUIDs, prices and timestamps in the player's update fields.
 // Trainers (WorldSession::SendTrainerList / SendTrainerSpellHelper / HandleTrainerBuySpellOpcode):
 //   CMSG_TRAINER_LIST u64 -> SMSG_TRAINER_LIST: u64, u32 type, u32 n, n x {u32 spell, u8 state, u32 cost,
 //     u32 prof dialog, u32 prof button, u8 level, u32 skill, u32 skill value, u32 required spell, u32 2nd, u32 0}, greeting;
@@ -33,7 +33,6 @@ enum : uint16_t {
     SMSG_TRAINER_BUY_SUCCEEDED = 0x1B3, SMSG_TRAINER_BUY_FAILED = 0x1B4, CMSG_BINDER_ACTIVATE = 0x1B5,
     SMSG_PLAYERBINDERROR = 0x1B6, SMSG_BINDER_CONFIRM = 0x2EB, SMSG_BINDPOINTUPDATE = 0x155,
 };
-constexpr uint16_t kBuybackGuid1 = 0x270, kBuybackPrice1 = 0x4CA;
 constexpr uint32_t kBuybackSlotStart = 74, kBuybackSlots = 12;
 constexpr uint32_t kNpcRepair = 0x4000;
 
@@ -112,18 +111,23 @@ std::vector<BuybackItem> GameSession::buybackItems() const {
     const WorldObject* me = selfObject();
     if (!me) return out;
     for (uint32_t i = 0; i < kBuybackSlots; ++i) {
-        uint64_t g = (uint64_t)me->field(kBuybackGuid1 + 2 * i) | ((uint64_t)me->field(kBuybackGuid1 + 2 * i + 1) << 32);
+        const uint16_t guidField = static_cast<uint16_t>(UF::PLAYER_FIELD_VENDORBUYBACK_SLOT_1 + 2 * i);
+        uint64_t g = (uint64_t)me->field(guidField) | ((uint64_t)me->field(guidField + 1) << 32);
         if (!g) continue;
         BuybackItem b;
         b.slot = kBuybackSlotStart + i;
         b.guid = g;
-        b.price = me->field(kBuybackPrice1 + i);
+        b.price = me->field(static_cast<uint16_t>(UF::PLAYER_FIELD_BUYBACK_PRICE_1 + i));
+        b.timestamp = me->field(static_cast<uint16_t>(UF::PLAYER_FIELD_BUYBACK_TIMESTAMP_1 + i));
         if (const WorldObject* o = objects.find(g)) {
             b.entry = o->entry();
             b.count = std::max<uint32_t>(1, o->field(UF::ITEM_FIELD_STACK_COUNT));
         }
         out.push_back(b);
     }
+    std::stable_sort(out.begin(), out.end(), [](const BuybackItem& a, const BuybackItem& b) {
+        return a.timestamp > b.timestamp;
+    });
     return out;
 }
 

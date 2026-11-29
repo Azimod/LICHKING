@@ -3,6 +3,7 @@
 // item (Shiny Bauble on the fishing pole) names its GUID with TARGET_FLAG_ITEM, taking the main hand for a held-item spell.
 #include <algorithm>
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 #include "../game.hpp"
@@ -44,7 +45,9 @@ static bool useItemPacketMatches(const Bytes& data, uint8_t bag, uint8_t slot, u
 
 static Bytes itemQueryResponse(uint32_t entry, const char* name, uint32_t cls, uint32_t subclass,
                                uint32_t buyPrice, uint32_t sellPrice, uint32_t inventoryType,
-                               uint32_t spellId, uint32_t spellTrigger, uint32_t startQuest) {
+                               uint32_t spellId, uint32_t spellTrigger, uint32_t startQuest,
+                               uint32_t armor = 0,
+                               const std::vector<std::pair<uint32_t, int32_t>>& stats = {}) {
     Writer packet;
     packet.u32(entry);
     packet.u32(cls); packet.u32(subclass); packet.u32(0);  // class, subclass, sound override
@@ -57,9 +60,13 @@ static Bytes itemQueryResponse(uint32_t entry, const char* name, uint32_t cls, u
     packet.u32(37); packet.u32(12); packet.u32(0); packet.u32(0);
     for (int i = 0; i < 5; ++i) packet.u32(0);  // required spell / ranks / reputation
     packet.u32(0); packet.u32(20); packet.u32(0);  // max count, stack, container slots
-    for (int i = 0; i < 20; ++i) packet.u32(0);  // ten stat pairs
-    for (int i = 0; i < 5; ++i) { packet.f32(0); packet.f32(0); packet.u32(0); }
-    for (int i = 0; i < 9; ++i) packet.u32(0);  // armor, resistances, delay, ammo
+    packet.u32(static_cast<uint32_t>(stats.size()));
+    for (const auto& stat : stats) { packet.u32(stat.first); packet.u32(static_cast<uint32_t>(stat.second)); }
+    packet.u32(0); packet.u32(0);  // scaling stat distribution / value
+    for (int i = 0; i < 2; ++i) { packet.f32(0); packet.f32(0); packet.u32(0); }
+    packet.u32(armor);
+    for (int i = 0; i < 6; ++i) packet.u32(0);  // resistances
+    packet.u32(0); packet.u32(0);                // delay, ammo
     packet.f32(0);  // ranged range modifier
     for (int i = 0; i < 5; ++i) {
         packet.u32(i == 0 ? spellId : 0);
@@ -69,7 +76,7 @@ static Bytes itemQueryResponse(uint32_t entry, const char* name, uint32_t cls, u
     packet.u32(1); packet.cstr("Test item description");
     packet.u32(0); packet.u32(0); packet.u32(0);  // page text, language, material
     packet.u32(startQuest); packet.u32(0xAABBCCDD);  // start quest, lock id
-    for (int i = 0; i < 5; ++i) packet.u32(0);  // material, sheath, random property, block, item set
+    for (int i = 0; i < 6; ++i) packet.u32(0);  // material, sheath, random property/suffix, block, item set
     packet.u32(0x12345678);  // max durability
     return packet.b;
 }
@@ -105,6 +112,29 @@ int main() {
             CHECK(info && info->lockId == 0xAABBCCDD && info->maxDurability == 0x12345678,
                   "%s fields following startQuest remain aligned", fixture.name);
             CHECK(info && info->usable(), "%s usability is derived from its parsed item data", fixture.name);
+        }
+
+        const Bytes clothPants = itemQueryResponse(1001, "Pantalones deshilachados", 4, 1, 100, 25, 7,
+                                                   0, 0, 0, 8, {{7, 11}, {5, 4}});
+        query.handle(0x058, clothPants, 2);
+        const ItemInfo* pants = query.itemInfoIfKnown(1001);
+        CHECK(pants && pants->name == "Pantalones deshilachados" && pants->cls == 4 && pants->subclass == 1,
+              "cloth pants retain their name, armor class, and Cloth subclass");
+        CHECK(pants && pants->inventoryType == 7 && pants->quality == 3 && pants->armor == 8,
+              "cloth pants retain Legs slot, Rare quality, and armor");
+        CHECK(pants && pants->statType[0] == 7 && pants->statValue[0] == 11 &&
+              pants->statType[1] == 5 && pants->statValue[1] == 4,
+              "cloth pants retain WotLK stat type/value pairs");
+        if (pants) {
+            const std::vector<std::string> lines = itemTooltip(*pants, nullptr, query.spellNames);
+            CHECK(std::find(lines.begin(), lines.end(), "Legs  Cloth") != lines.end(),
+                  "item tooltip formats the correct slot and subclass without a broken prefix");
+            CHECK(std::find(lines.begin(), lines.end(), "8 Armor") != lines.end() &&
+                  std::find(lines.begin(), lines.end(), "+11 Stamina") != lines.end() &&
+                  std::find(lines.begin(), lines.end(), "+4 Intellect") != lines.end(),
+                  "item tooltip formats the parsed armor and stats");
+            CHECK(std::string(itemQualityName(pants->quality)) == "Rare",
+                  "parsed item quality resolves to its rarity label");
         }
     }
     GameSession s;
