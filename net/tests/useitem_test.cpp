@@ -117,6 +117,8 @@ int main() {
             CHECK(info && info->spellId[0] == fixture.spell && info->spellTrigger[0] == fixture.trigger &&
                   info->startQuest == fixture.startQuest,
                   "%s spell and startQuest remain aligned", fixture.name);
+            CHECK(info && info->spellCharges[0] == 3,
+                  "%s spell charges remain aligned with spellId and spellTrigger", fixture.name);
             CHECK(info && info->lockId == 0xAABBCCDD && info->maxDurability == 0x12345678,
                   "%s fields following startQuest remain aligned", fixture.name);
             CHECK(info && info->usable(), "%s usability is derived from its parsed item data", fixture.name);
@@ -308,6 +310,28 @@ int main() {
     s.useItem(bread, 74);
     CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 255, 24, 433, bread.guid, 0),
           "food in the backpack -> WotLK spell ID and self target");
+
+    {   // Pressing Use before the asynchronous item query answers must defer, not send a spellId=0 packet.
+        GameSession pending;
+        std::vector<std::pair<uint16_t, Bytes>> packets;
+        pending.tap = [&](uint32_t, int dir, uint16_t op, const Bytes& data) {
+            if (dir == 1) packets.emplace_back(op, data);
+        };
+        InvItem bagBread;
+        bagBread.bag = 255; bagBread.slot = 23; bagBread.entry = 117; bagBread.guid = 0x4000000000001010ull;
+
+        pending.useItem(bagBread, 100);
+        CHECK(std::none_of(packets.begin(), packets.end(), [](const auto& packet) { return packet.first == 0x0AB; }),
+              "unknown item metadata does not send CMSG_USE_ITEM with spellId=0");
+        pending.update(101);
+        CHECK(std::any_of(packets.begin(), packets.end(), [](const auto& packet) { return packet.first == 0x056; }),
+              "using an item with pending metadata requests its item query");
+
+        pending.handle(0x058, itemQueryResponse(117, "Tough Jerky", 0, 5, 1, 0, 0, 433, 0, 0), 102);
+        const auto use = std::find_if(packets.begin(), packets.end(), [](const auto& packet) { return packet.first == 0x0AB; });
+        CHECK(use != packets.end() && useItemPacketMatches(use->second, 255, 23, 433, bagBread.guid, 0),
+              "item query response resumes the queued bag use with its self target");
+    }
 
     s.spellNames.addSelfCast(90001);
     itemWithTrigger(900001, 90001, 5);

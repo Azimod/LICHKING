@@ -534,6 +534,16 @@ bool GameSession::itemOnItemTarget(const InvItem& source, InvItem* out) const {
 }
 
 void GameSession::useItem(const InvItem& it, uint32_t nowMs, const WorldObject* forced) {
+    if (!itemInfoIfKnown(it.entry)) {
+        itemInfo(it.entry);
+        const auto sameUse = [&](const PendingItemUse& pending) {
+            if (it.guid) return pending.item.guid == it.guid;
+            return pending.item.entry == it.entry && pending.item.bag == it.bag && pending.item.slot == it.slot;
+        };
+        if (std::none_of(pendingItemUses_.begin(), pendingItemUses_.end(), sameUse))
+            pendingItemUses_.push_back({it, forced ? forced->guid : 0});
+        return;
+    }
     const uint32_t knownUseSpell = itemUseSpell(itemInfoIfKnown(it.entry));
     const uint32_t useSpell = knownUseSpell ? knownUseSpell : (it.entry == 6948 ? 8690 : 0);
     // 7.07: "This Item Begins a Quest" without a spell of its own (A Mysterious Message, Kodo Hide Bag ...): the original client asks
@@ -574,6 +584,18 @@ void GameSession::useItem(const InvItem& it, uint32_t nowMs, const WorldObject* 
         writeUseItemTarget(w, 0);
     }
     send(CMSG_USE_ITEM, w.b, nowMs);
+}
+
+void GameSession::usePendingItems(uint32_t entry, uint32_t nowMs) {
+    for (size_t i = 0; i < pendingItemUses_.size();) {
+        if (pendingItemUses_[i].item.entry != entry) {
+            ++i;
+            continue;
+        }
+        const PendingItemUse pending = pendingItemUses_[i];
+        pendingItemUses_.erase(pendingItemUses_.begin() + static_cast<std::ptrdiff_t>(i));
+        useItem(pending.item, nowMs, pending.forcedTarget ? objects.find(pending.forcedTarget) : nullptr);
+    }
 }
 
 bool GameSession::useHearthstone(uint32_t nowMs) {
@@ -769,6 +791,7 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 ItemInfo& i = items_[entry & 0x7FFFFFFFu];
                 i.entry = entry & 0x7FFFFFFFu;
                 i.missing = true;
+                usePendingItems(i.entry, nowMs);
                 return true;
             }
             ItemInfo i;
@@ -861,7 +884,7 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             for (int k = 0; k < 5; ++k) {
                 i.spellId[k] = r.u32();
                 i.spellTrigger[k] = r.u32();
-                r.u32();                    // charges
+                i.spellCharges[k] = (int32_t)r.u32();
                 i.spellCooldown[k] = (int32_t)r.u32();
                 i.spellCategory[k] = r.u32();
                 i.spellCatCooldown[k] = (int32_t)r.u32();
@@ -883,6 +906,7 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             }
             if (i.maxStack == 0) i.maxStack = 1;
             items_[entry] = std::move(i);
+            usePendingItems(entry, nowMs);
             return true;
         }
         case SMSG_INVENTORY_CHANGE_FAILURE: {

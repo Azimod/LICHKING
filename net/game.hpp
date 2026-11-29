@@ -199,6 +199,7 @@ struct ItemInfo {
     uint32_t armor = 0, delayMs = 0, bonding = 0, maxDurability = 0;
     float dmgMin = 0, dmgMax = 0;
     uint32_t spellId[5] = {0, 0, 0, 0, 0}, spellTrigger[5] = {0, 0, 0, 0, 0};   // triggers 0 and 5 are usable
+    int32_t spellCharges[5] = {0, 0, 0, 0, 0};   // -1 means unlimited; the server decrements charges on use
     // UI stage 12: the item's own cooldowns of its spells (ms, -1 = the spell's), category (potions share one)
     int32_t spellCooldown[5] = {-1, -1, -1, -1, -1}, spellCatCooldown[5] = {-1, -1, -1, -1, -1};
     uint32_t spellCategory[5] = {0, 0, 0, 0, 0};
@@ -1280,6 +1281,7 @@ private:
     bool bindPending_ = false;
     bool handleSpells(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     bool handleItems(uint16_t opcode, const Bytes& data, uint32_t nowMs);
+    void usePendingItems(uint32_t entry, uint32_t nowMs);
     void dropRoll(uint64_t looted, uint32_t slot);           // 6.88
     void expireRolls(uint32_t nowMs);
     void lootLine(const std::string& text, uint32_t entry, uint32_t nowMs);
@@ -1289,6 +1291,8 @@ private:
     void ackFlagChange(uint16_t ackOp, uint32_t counter, uint32_t flag, bool on, uint32_t nowMs);
     std::unordered_map<uint32_t, ItemInfo> items_;
     std::unordered_set<uint32_t> itemAsked_, itemWanted_;
+    struct PendingItemUse { InvItem item; uint64_t forcedTarget = 0; };
+    std::vector<PendingItemUse> pendingItemUses_;
     // 7.16: SMSG_ITEM_ENCHANT_TIME_UPDATE: when a temporary item enchant ends (the item field holds the value at apply time)
     struct ItemEnchantTimer { uint64_t item = 0; uint8_t slot = 0; uint32_t id = 0, endMs = 0; };
     std::vector<ItemEnchantTimer> itemEnchantTimers_;
