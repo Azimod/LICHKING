@@ -80,6 +80,10 @@ static void record(GameSession& session, std::vector<SentPacket>& packets) {
 }  // namespace
 
 int main() {
+    static_assert(UF::PLAYER_FIELD_VENDORBUYBACK_SLOT_1 == 472);
+    static_assert(UF::PLAYER_FIELD_BUYBACK_PRICE_1 == 496);
+    static_assert(UF::PLAYER_FIELD_BUYBACK_TIMESTAMP_1 == 508);
+
     CHECK(itemNeedsUseAction(nullptr), "unknown item defaults to Use while item data is queried");
     ItemInfo item;
     item.cls = 0;
@@ -119,6 +123,7 @@ int main() {
     hearth.spellId[0] = 8690;
     hearth.spellTrigger[0] = 0;
     hearth.spellCooldown[0] = 3600000;
+    hearth.sellPrice = 50;
     s.testSetItemInfo(hearth);
 
     CHECK(s.useHearthstone(100), "Start Hearthstone action finds the bag item");
@@ -187,13 +192,44 @@ int main() {
         CHECK(items.back().slot == 74 && items.back().entry == 2000 && items.back().price == 100 &&
                   items.back().timestamp == 1000,
               "oldest buyback slot remains addressable");
+
+        InvItem sold;
+        sold.bag = kBagSelf;
+        sold.slot = kSlotBackpackFirst;
+        sold.guid = 0x4000000100000061ull;
+        sold.entry = 6948;
         sent.clear();
-        CHECK(s.buybackItem(items.front(), 600), "buyback action is accepted");
-        CHECK(sent.size() == 1 && sent[0].opcode == 0x290, "buyback sends CMSG_BUYBACK_ITEM");
+        CHECK(s.sellItem(sold, 590), "selling an inventory item is accepted");
+        CHECK(sent.size() == 1 && sent[0].opcode == 0x1A0, "selling sends CMSG_SELL_ITEM");
         if (sent.size() == 1) {
             Reader r(sent[0].body);
-            CHECK(r.u64() == s.vendor.npc && r.u32() == 85 && !r.bad && !r.left(),
-                  "buyback sends the server slot, not the visible row index");
+            CHECK(r.u64() == s.vendor.npc && r.u64() == sold.guid && r.u32() == 0 && !r.bad && !r.left(),
+                  "sell request includes merchant, item GUID, and whole-stack count");
+        }
+
+        WorldObject* player = s.objects.find(playerGuid);
+        CHECK(player != nullptr, "self object remains available for buyback update fields");
+        if (player) {
+            const uint32_t guidField = UF::PLAYER_FIELD_VENDORBUYBACK_SLOT_1 + 2 * 11;
+            player->fields[guidField] = static_cast<uint32_t>(sold.guid);
+            player->fields[guidField + 1] = static_cast<uint32_t>(sold.guid >> 32);
+            player->fields[UF::PLAYER_FIELD_BUYBACK_PRICE_1 + 11] = 50;
+            player->fields[UF::PLAYER_FIELD_BUYBACK_TIMESTAMP_1 + 11] = 2000;
+        }
+        const std::vector<BuybackItem> afterSell = s.buybackItems();
+        CHECK(afterSell.size() == 12 && afterSell.front().guid == sold.guid &&
+                  afterSell.front().slot == 85 && afterSell.front().entry == 6948,
+              "server buyback update fields expose the sold item as the newest buyback entry");
+
+        if (afterSell.size() == 12) {
+            sent.clear();
+            CHECK(s.buybackItem(afterSell.front(), 600), "buyback action is accepted");
+            CHECK(sent.size() == 1 && sent[0].opcode == 0x290, "buyback sends CMSG_BUYBACK_ITEM");
+            if (sent.size() == 1) {
+                Reader r(sent[0].body);
+                CHECK(r.u64() == s.vendor.npc && r.u32() == 85 && !r.bad && !r.left(),
+                      "buyback sends the WotLK server slot, not the visible row index");
+            }
         }
     }
 

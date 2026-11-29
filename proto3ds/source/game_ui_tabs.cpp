@@ -333,10 +333,9 @@ void GameUi::drawMap(w3n::GameSession& g, const Input& in) {
         return *sx >= mx && *sx < mx + mw && *sy >= my && *sy < my + mh;
     };
     list_.clip(mx, my, mw, mh);
-    // 6.63: the areas of the followed quests (Questie's data, questdb.bin): translucent discs in the quest's colour over what its
-    // objectives ask for; a finished quest shows where to hand it in
-    if (mapQuests_ && !watch_.ids().empty()) {
-        if (!qdbTried_) { qdbTried_ = true; qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"); }
+    // Server POIs cover every active quest; questdb.bin remains the fallback for followed quests.
+    if (mapQuests_) {
+        if (!watch_.ids().empty() && !qdbTried_) { qdbTried_ = true; qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"); }
         auto zoneToWorld = [&](const ui::MapView& zm, float px, float py, float* wx, float* wy) {
             *wy = zm.m->left - (px / 10000.0f) * (zm.m->left - zm.m->right);
             *wx = zm.m->top - (py / 10000.0f) * (zm.m->top - zm.m->bottom);
@@ -388,15 +387,23 @@ void GameUi::drawMap(w3n::GameSession& g, const Input& in) {
             }
         };
         int drawn = 0;
-        for (uint32_t qid : watch_.ids()) {
+        const std::vector<w3n::QuestLogEntry> activeQuests = g.questLog();
+        std::vector<uint32_t> mapQuestIds = watch_.ids();
+        for (const w3n::QuestLogEntry& entry : activeQuests) {
+            if (g.questPoiQuest(entry.id) &&
+                std::find(mapQuestIds.begin(), mapQuestIds.end(), entry.id) == mapQuestIds.end())
+                mapQuestIds.push_back(entry.id);
+        }
+        for (uint32_t qid : mapQuestIds) {
             const w3n::QuestPoiQuest* serverPois = g.questPoiQuest(qid);
             const bool useServerPois = serverPois && !serverPois->pois.empty();
+            const bool tracked = watch_.tracked(qid);
+            if (!tracked && !useServerPois) continue;
             const questdb::Quest* qd = useServerPois ? nullptr : questAreas(qid);
             if (!useServerPois && !qd) continue;
-            const int slot = watch_.slot(qid);
+            const int slot = tracked ? watch_.slot(qid) : 0;
             const w3n::QuestLogEntry* le = nullptr;
-            std::vector<w3n::QuestLogEntry> log = g.questLog();
-            for (const w3n::QuestLogEntry& e : log) if (e.id == qid) { le = &e; break; }
+            for (const w3n::QuestLogEntry& e : activeQuests) if (e.id == qid) { le = &e; break; }
             if (!le) continue;
             const w3n::QuestInfo* qi = g.questInfoIfKnown(qid);
             auto serverObjectiveDone = [&](int32_t objectiveIndex) {

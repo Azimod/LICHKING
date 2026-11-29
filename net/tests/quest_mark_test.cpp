@@ -82,9 +82,13 @@ int main() {
     }
 
     uint32_t statusQueries = 0, poiQueries = 0;
-    game.tap = [&](uint32_t, int direction, uint16_t op, const Bytes&) {
+    Bytes poiQueryBody;
+    game.tap = [&](uint32_t, int direction, uint16_t op, const Bytes& body) {
         if (direction == 1 && op == 0x182) ++statusQueries;
-        if (direction == 1 && op == QuestPoiWire::CMSG_QUEST_POI_QUERY) ++poiQueries;
+        if (direction == 1 && op == QuestPoiWire::CMSG_QUEST_POI_QUERY) {
+            ++poiQueries;
+            poiQueryBody = body;
+        }
     };
     game.update(2000);
     assert(statusQueries == 1);
@@ -107,6 +111,31 @@ int main() {
     game.update(2100);
     assert(game.stats.questLogSnapshots == 2);
     assert(poiQueries == 1);
+    Reader poiQueryReader(poiQueryBody);
+    assert(poiQueryReader.u32() == 1 && poiQueryReader.u32() == 7 &&
+           !poiQueryReader.bad && !poiQueryReader.left());
+
+    Writer poiResponse;
+    poiResponse.u32(1);                    // quest count
+    poiResponse.u32(7); poiResponse.u32(1); // quest ID, POI count
+    poiResponse.u32(12);                    // poi ID
+    poiResponse.u32(1);                     // objective index
+    poiResponse.u32(0);                     // map ID
+    poiResponse.u32(1519);                  // WorldMapArea ID
+    poiResponse.u32(0);                     // floor
+    poiResponse.u32(0); poiResponse.u32(0); // unknown fields
+    poiResponse.u32(3);                     // polygon point count
+    poiResponse.u32(10); poiResponse.u32(20);
+    poiResponse.u32(30); poiResponse.u32(40);
+    poiResponse.u32(50); poiResponse.u32(60);
+    assert(game.handle(QuestPoiWire::SMSG_QUEST_POI_QUERY_RESPONSE, poiResponse.b, 2100));
+    const QuestPoiQuest* receivedPois = game.questPoiQuest(7);
+    assert(receivedPois && receivedPois->pois.size() == 1);
+    assert(receivedPois->pois[0].poiId == 12 && receivedPois->pois[0].objectiveIndex == 1 &&
+           receivedPois->pois[0].mapId == 0 && receivedPois->pois[0].areaId == 1519 &&
+           receivedPois->pois[0].floorId == 0);
+    assert(receivedPois->pois[0].points.size() == 3 &&
+           receivedPois->pois[0].points[0].x == 20 && receivedPois->pois[0].points[0].y == 10);
     game.update(2101);
     assert(game.stats.questLogSnapshots == 2);
     assert(poiQueries == 1);
