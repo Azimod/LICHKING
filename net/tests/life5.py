@@ -45,12 +45,12 @@ def item_query_response(entry):
     if entry not in ITEMS: return struct.pack("<I", entry | 0x80000000)
     name, cls, sub, q, inv, stack, slots, spell, dur, sell = ITEMS[entry]
     b = struct.pack("<IIII", entry, cls, sub, 0) + name.encode() + b"\0" + b"\0\0\0"
-    b += struct.pack("<IIIIII", 1000 + entry, q, ITEM_FLAGS.get(entry, 0), 0, sell * 4, sell)  # display, quality, flags, flagsExtra, buy, sell
+    b += struct.pack("<IIIIIII", 1000 + entry, q, ITEM_FLAGS.get(entry, 0), 0, 1, sell * 4, sell)  # display, quality, flags, flagsExtra, buyCount, buy, sell
     b += struct.pack("<IIIII", inv, 0xFFFFFFFF, 0xFFFFFFFF, 1, 0)                         # inv type, classes, races, ilvl, req lvl
     b += struct.pack("<7I", 0, 0, 0, 0, 0, 0, 0)                                          # skill .. rep rank
     b += struct.pack("<III", 0, stack, slots)                                             # max count, stackable, slots
-    b += b"".join(struct.pack("<Ii", 0, 0) for _ in range(10))                           # stats
-    for k in range(5):
+    b += struct.pack("<I", 0) + struct.pack("<II", 0, 0)                                  # stats count, scaling stats
+    for k in range(2):
         b += struct.pack("<ffI", 1.0, 3.0, 0) if (k == 0 and cls == 2) else struct.pack("<ffI", 0, 0, 0)
     b += struct.pack("<7I", 30 if cls == 4 else 0, 0, 0, 0, 0, 0, 0)                     # armor + 6 resistances
     b += struct.pack("<IIf", 1900 if cls == 2 else 0, 0, 0.0)                            # delay, ammo type, range mod
@@ -58,7 +58,7 @@ def item_query_response(entry):
         if k == 0 and spell: b += struct.pack("<IIiIII", spell, 0, -1, 0, 11, 1000)
         else: b += struct.pack("<IIiiIi", 0, 0, 0, -1, 0, -1)
     b += struct.pack("<I", 0) + b"A test item.\0"                                         # bonding, description
-    b += struct.pack("<10I", *([0] * 10)) + struct.pack("<I", dur)                        # page text .. item set, max durability
+    b += struct.pack("<11I", *([0] * 11)) + struct.pack("<I", dur)                       # page text .. item set, max durability
     b += struct.pack("<III", 0, 0, 0)                                                     # area, map, bag family
     return b
 
@@ -305,12 +305,13 @@ class WorldLife(World5):
                 self.items[g][1] -= 1
                 self.send(0x0A9, update_packet([values(g, {14: self.items[g][1]})]))
             return True
-        if op == 0x111:                                # CMSG_DESTROYITEM: u8 bag, u8 slot, u8 count, 3 x u8
+        if op == 0x111:                                # CMSG_DESTROYITEM: u8 bag, u8 slot, u32 count (0 = whole stack)
             if len(body) != 6: self.err(f"DESTROYITEM size {len(body)}"); return True
-            bag, slot, count = body[:3]
+            bag, slot, count = struct.unpack("<BBI", body)
             g = self.slots.pop((bag, slot), None)
-            L["destroy"].append([bag, slot, count])
             if not g: self.err("destroy of an empty slot"); return True
+            if count == 0: count = self.items[g][1]
+            L["destroy"].append([bag, slot, count])
             if count != self.items[g][1]: self.err(f"destroy count {count} != stack {self.items[g][1]}")
             del self.items[g]
             self.send(0x0A9, update_packet([self.pouch_values() if bag == 19 else self.inv_values()]))

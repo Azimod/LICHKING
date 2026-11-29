@@ -503,7 +503,7 @@ class World5:
             g, = struct.unpack("<Q", body)
             RESULTS5["name_queries"] += 1
             name = {self.other: "Otherguy"}.get(g, "Unknown")
-            self.send(0x051, struct.pack("<Q", g) + name.encode() + b"\0\0" + struct.pack("<III", 1, 0, 1))
+            self.send(0x051, packguid(g) + b"\0" + name.encode() + b"\0\0" + bytes((1, 0, 1)))
             return True
         if op == 0x060:
             entry, g = struct.unpack("<IQ", body)

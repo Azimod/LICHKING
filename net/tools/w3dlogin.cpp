@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <iostream>
 #include <map>
 #include <string>
@@ -1046,6 +1047,8 @@ int main(int argc, char** argv) {
     }
     uint64_t victim = 0;
     uint32_t chatShown = 0, swings = 0, lootAskedMs = 0;
+    const uint32_t lootedItemsAtStart = game.lootedItems;
+    std::deque<ChatLine> waitingForNames;
     while (nowMs() < until && world.state() == WorldClient::State::InWorld) {
         world.update();
         uint64_t now = nowMs();
@@ -1128,7 +1131,9 @@ int main(int argc, char** argv) {
                         game.loot(victim, rel());
                     }
                     if (game.lootedCopper || game.lootedItems || (!lootable && rel() - lootAskedMs > 2000)) looted = true;
-                    if (looted && !game.lootOpen()) {
+                    const size_t lootableSlots = (size_t)std::count_if(
+                        game.lastLoot.begin(), game.lastLoot.end(), [](const LootSlot& item) { return item.lootable(); });
+                    if (looted && !game.lootOpen() && game.lootedItems - lootedItemsAtStart >= lootableSlots) {
                         fightDone = true;
                         for (const MeleeHit& h : game.hits) swings += h.attacker == game.selfGuid();
                         say("FIGHT: %s killed, %u swings, kills %u, xp %u, loot %u copper + %u items, attack on %d\n",
@@ -1156,9 +1161,22 @@ int main(int argc, char** argv) {
             size_t back = game.chatCount - chatShown;
             if (back <= game.chat.size()) {
                 const ChatLine& l = game.chat[game.chat.size() - back];
-                say("chat [%s] %s\n", Chat::typeName(l.type), game.lineText(l).c_str());
+                const bool needsName = (l.type == Chat::Whisper || l.type == Chat::WhisperInform) &&
+                                       l.name.empty() && l.sender && l.sender != game.selfGuid() &&
+                                       game.objects.nameOf(l.sender).empty();
+                if (needsName) waitingForNames.push_back(l);
+                else say("chat [%s] %s\n", Chat::typeName(l.type), game.lineText(l).c_str());
             }
             ++chatShown;
+        }
+        for (auto it = waitingForNames.begin(); it != waitingForNames.end();) {
+            if (it->sender && it->sender != game.selfGuid() && it->name.empty() &&
+                game.objects.nameOf(it->sender).empty()) {
+                ++it;
+                continue;
+            }
+            say("chat [%s] %s\n", Chat::typeName(it->type), game.lineText(*it).c_str());
+            it = waitingForNames.erase(it);
         }
         if (now - lastPrint >= 10000) {
             lastPrint = now;
@@ -1168,6 +1186,8 @@ int main(int argc, char** argv) {
         }
         sleepMs(walk || fight ? 15 : 5);
     }
+    for (const ChatLine& l : waitingForNames)
+        say("chat [%s] %s\n", Chat::typeName(l.type), game.lineText(l).c_str());
     if (walk) {   // stop where we are
         game.mover.stopAll(rel());
         game.update(rel());
