@@ -229,6 +229,9 @@ void SoundWorld::update(GameSession& g, const float pos[3], bool moving, bool on
                 }
                 break;
             }
+            case GameSession::WorldSound::SpellChannelStart:
+            case GameSession::WorldSound::SpellChannelUpdate:
+                break;
         }
     }
     g.worldSounds.clear();

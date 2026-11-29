@@ -45,6 +45,8 @@ struct Event {
     uint32_t castMs = 0;
     uint64_t targets[4] = {0, 0, 0, 0};
     uint8_t nTargets = 0;
+    bool hasTargetPosition = false;
+    float targetPosition[3] = {0, 0, 0};
 };
 
 // Where a point of a unit is now: false when the unit is not known (gone, too far). yaw = its facing.
@@ -98,12 +100,12 @@ private:
         uint32_t spell;
         uint32_t bornMs = 0;      // when it started (startMs of a missile is "last moved")
         uint32_t startMs, endMs;  // endMs: emitting until then, lingering kLingerMs more
-        float pos[3];             // missile: where it is
+        float pos[3], goal[3];    // missile: current position and fixed destination
         float speed;
         uint16_t impact[2];       // missile: what to start on arrival
         uint8_t impactSlot[2];
         float scale;
-        bool arrived;
+        bool arrived, fixedTarget;
     };
     bool add(Active a);
     void startStage(const W3dSpellVisual* v, int stage, uint64_t unit, uint32_t spell, uint32_t nowMs, uint32_t durMs);

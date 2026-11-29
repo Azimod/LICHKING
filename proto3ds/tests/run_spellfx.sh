@@ -16,16 +16,18 @@ python3 "$C/gen_wmo_data.py" "$OUT/Data" "$OUT/wmo_expect.json" > /dev/null
 python3 "$C/gen_spellfx_data.py" "$OUT/Data" "$OUT/expect.json"
 "$B/w3dconv" --data "$OUT/Data" --spell-fx -o "$OUT/sfx.w3dp" > "$OUT/sfx.log"
 "$B/w3dconv" --info "$OUT/sfx.w3dp" | tee "$OUT/sfx_info.log" | grep -E "spell fx|effects|^OK"
-grep -q "spell fx: 27 spells (13 with a missile speed), 5 visuals (2 with a missile), 11 effect models" "$OUT/sfx_info.log"
-grep -q "spell fx: 1 auras, 0 channels, level-up yes, loot sparkle yes" "$OUT/sfx_info.log"   # stage 5.34
+grep -q "spell fx: 28 spells (13 with a missile speed), 6 visuals (2 with a missile), 12 effect models" "$OUT/sfx_info.log"
+grep -q "spell fx: 1 auras, 2 channels, level-up yes, loot sparkle yes" "$OUT/sfx_info.log"   # stage 5.34
 grep -q ", 1 with bone animation" "$OUT/sfx_info.log"   # stage 5.35
-grep -q "1 models of particles only" "$OUT/sfx.log"; grep -q "SpellVisual missile column 7" "$OUT/sfx.log"   # 5.35f
+grep -q "1 models of particles only" "$OUT/sfx.log"; grep -q "SpellVisual missile column 8, channel kit column 6" "$OUT/sfx.log"
 "$B/w3dconv" --data "$OUT/Data" --map Test --tiles 32 48 33 48 --gameobjects -o "$OUT/world.w3dp" > "$OUT/world.log" 2>&1
-"$B/w3dconv" --info "$OUT/world.w3dp" | grep -q "spell fx: 27 spells"
+"$B/w3dconv" --info "$OUT/world.w3dp" | grep -q "spell fx: 28 spells"
 FL="-std=gnu++20 -g -O1 -Wall -Wno-maybe-uninitialized -fsanitize=address,undefined -I$T/../../common -I$T/../source"
+g++ $FL -I"$T/../../net" "$T/../../net/tests/spell_wire_test.cpp" -o "$OUT/spell_wire_test"
+"$OUT/spell_wire_test"
 g++ $FL "$T/spellfx_test.cpp" "$T/../source/spellfx.cpp" -o "$OUT/spellfx_test"
 "$OUT/spellfx_test" "$OUT/sfx.w3dp" "$OUT/expect.json"
 g++ $FL -DW3D_PC_TEST -I"$T/stub" "$T/spell_stream_test.cpp" "$T/../source/spellfx.cpp" "$T/../source/fx.cpp" \
-    "$T/../source/streamer.cpp $T/../source/hlod.cpp $T/../source/objcoll.cpp" "$T/stub/ctru_stub.cpp" -o "$OUT/spell_stream_test" -lpthread
+    "$T/../source/streamer.cpp" "$T/../source/hlod.cpp" "$T/../source/objcoll.cpp" "$T/stub/ctru_stub.cpp" -o "$OUT/spell_stream_test" -lpthread
 "$OUT/spell_stream_test" "$OUT/world.w3dp" | tail -2
 echo "SPELL FX TESTS: PASS"

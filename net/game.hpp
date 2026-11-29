@@ -843,12 +843,14 @@ public:
     struct WorldSound {
         // 6.95: SpellDamage - a spell / periodic tick hurt dst (victimState = the school mask, hitInfo 1 = periodic);
         // Environment - dst took environmental damage (victimState = SMSG_ENVIRONMENTALDAMAGELOG type: fall, lava, drowning ...)
-        enum Kind : uint8_t { Melee, SpellStart, SpellGo, SpellFail, SpellDamage, Environment };
+        enum Kind : uint8_t { Melee, SpellStart, SpellGo, SpellFail, SpellDamage, Environment, SpellChannelStart, SpellChannelUpdate };
         Kind kind = Melee;
         uint64_t src = 0, dst = 0;
         uint32_t spell = 0, hitInfo = 0, victimState = 0, castMs = 0;
         uint64_t targets[4] = {0, 0, 0, 0};
         uint8_t nTargets = 0;
+        bool hasTargetPosition = false;
+        float targetPosition[3] = {0, 0, 0};
     };
     std::vector<WorldSound> worldSounds;
     void worldSound(const WorldSound& w) { if (worldSounds.size() < 48) worldSounds.push_back(w); }

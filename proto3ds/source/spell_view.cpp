@@ -37,6 +37,7 @@ size_t SpellView::models() const {
 void SpellView::clear() {
     dir_.clear();
     lasting_.clear();
+    channels_.clear();
     for (Model*& m : models_) {
         if (m) streamerReleaseItemModel(m);
         m = nullptr;
@@ -85,6 +86,18 @@ void SpellView::update(w3n::GameSession& g, uint32_t nowMs, const float cam[3], 
         return true;
     };
     for (const w3n::GameSession::WorldSound& w : g.worldSounds) {
+        if (w.kind == w3n::GameSession::WorldSound::SpellChannelStart) {
+            if (w.src && w.spell && w.castMs) channels_[w.src] = {w.spell, nowMs + w.castMs};
+            continue;
+        }
+        if (w.kind == w3n::GameSession::WorldSound::SpellChannelUpdate) {
+            auto it = channels_.find(w.src);
+            if (it != channels_.end()) {
+                if (!w.castMs) channels_.erase(it);
+                else it->second.endMs = nowMs + w.castMs;
+            }
+            continue;
+        }
         sfx::Event e;
         if (w.kind == w3n::GameSession::WorldSound::SpellStart) e.kind = sfx::Event::Start;
         else if (w.kind == w3n::GameSession::WorldSound::SpellGo) e.kind = sfx::Event::Go;
@@ -95,6 +108,8 @@ void SpellView::update(w3n::GameSession& g, uint32_t nowMs, const float cam[3], 
         e.castMs = w.castMs;
         e.nTargets = std::min<uint8_t>(w.nTargets, 4);
         for (int k = 0; k < e.nTargets; ++k) e.targets[k] = w.targets[k];
+        e.hasTargetPosition = w.hasTargetPosition;
+        memcpy(e.targetPosition, w.targetPosition, sizeof e.targetPosition);
         if (e.kind == sfx::Event::Go && !e.nTargets && w.dst) { e.targets[0] = w.dst; e.nTargets = 1; }
         EvLog& l = log_[logAt_];
         l.spell = e.spell;
@@ -114,6 +129,10 @@ void SpellView::update(w3n::GameSession& g, uint32_t nowMs, const float cam[3], 
     }
     // what lasts on the units near the camera (stage 5.34)
     units_.clear();
+    for (auto it = channels_.begin(); it != channels_.end();) {
+        if ((int32_t)(nowMs - it->second.endMs) >= 0) it = channels_.erase(it);
+        else ++it;
+    }
     for (auto& [guid, o] : g.objects.all()) {
         if (!o.hasPos || (o.type != w3n::ObjType::Unit && o.type != w3n::ObjType::Player)) continue;
         float p[3];
@@ -129,6 +148,7 @@ void SpellView::update(w3n::GameSession& g, uint32_t nowMs, const float cam[3], 
         u.dead = o.dead();
         u.lootable = (o.field(w3n::UF::UNIT_DYNAMIC_FLAGS) & 0x1) != 0;   // UNIT_DYNFLAG_LOOTABLE: for us
         u.channel = o.field(w3n::UF::UNIT_CHANNEL_SPELL);
+        if (auto channel = channels_.find(guid); channel != channels_.end()) u.channel = channel->second.spell;
         if (o.fields.size() > (size_t)w3n::UF::UNIT_FIELD_AURA + 48) {
             u.auras = &o.fields[w3n::UF::UNIT_FIELD_AURA];
             u.auraCount = 48;

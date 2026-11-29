@@ -417,6 +417,18 @@ constexpr uint32_t SpellIconID = 133, Name = 136, NameSubtext = 153, Description
 constexpr uint32_t AuraDescription = 187, RecoveryTime = 29, CategoryRecoveryTime = 30;
 constexpr uint32_t MaxTargets = 212, SchoolMask = 225;
 }  // namespace spell
+namespace spellVisual {
+constexpr uint32_t ID = 0, PrecastKit = 1, CastKit = 2, ImpactKit = 3, StateKit = 4, StateDoneKit = 5, ChannelKit = 6;
+constexpr uint32_t HasMissile = 7, MissileModel = 8, MissilePath = 9, MissileDestinationAttachment = 10, MissileSound = 11;
+}  // namespace spellVisual
+namespace spellVisualKit {
+constexpr uint32_t ID = 0, HeadEffect = 3, ChestEffect = 4, BaseEffect = 5, LeftHandEffect = 6, RightHandEffect = 7;
+constexpr uint32_t BreathEffect = 8, LeftWeaponEffect = 9, RightWeaponEffect = 10, SpecialEffect0 = 11, SpecialEffect1 = 12;
+constexpr uint32_t SpecialEffect2 = 13, WorldEffect = 14, SoundID = 15, ShakeID = 16;
+}  // namespace spellVisualKit
+namespace spellVisualEffectName {
+constexpr uint32_t ID = 0, FilePath = 2, Scale = 4;
+}  // namespace spellVisualEffectName
 namespace area {
 constexpr uint32_t ContinentID = 1, ParentAreaID = 2, AmbienceID = 7, ZoneMusic = 8, Name = 11;
 }  // namespace area

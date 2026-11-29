@@ -1,7 +1,6 @@
 // spellfx.cpp — spell visuals for the 3DS (stage 5.33): Spell.dbc -> SpellVisual.dbc -> SpellVisualKit.dbc ->
-// SpellVisualEffectName.dbc, as WoWee's SpellVisualSystem::loadSpellVisualDbc reads them (the same columns: SpellVisual
-// 1 precast kit, 2 cast kit, 3 impact kit, 8 missile model; a kit's effect columns 3 head, 4 chest, 5 base, 6 left hand,
-// 7 right hand, 8 breath, 11..13 special; SpellVisualEffectName 2 the model file). Each effect model goes into the pack
+// SpellVisualEffectName.dbc. WotLK 3.3.5a uses SpellVisual.ChannelKit 6 and MissileModel 8; Spell.dbc visual/speed are
+// columns 131/47. There is no SpellMissile.dbc in the reference layout. Each effect model goes into the pack
 // as an ordinary MODL (small textures, few triangles, its particle emitters and glows behind the footer of w3d_fx.h),
 // and one SVFX entry tells the client which models a spell shows at each stage and where on the unit.
 #include "conv.h"
@@ -30,7 +29,8 @@ bool convertSpellEffects(const Options& oIn, const DataDir& data, PackWriter& pa
         std::fputs("spell effects: Spell / SpellVisual / SpellVisualKit / SpellVisualEffectName.dbc missing\n", stderr);
         return false;
     }
-    if (fxn.fields < 3 || sv.fields < 9 || svk.fields < 8) {
+    if (spell.fields <= dbc335a::spell::Speed || spell.fields <= dbc335a::spell::SpellVisualID || fxn.fields < 3 ||
+        sv.fields <= dbc335a::spellVisual::MissileModel || svk.fields <= dbc335a::spellVisualKit::SpecialEffect2) {
         std::fputs("spell effects: unexpected table layout\n", stderr);
         return false;
     }
@@ -43,19 +43,28 @@ bool convertSpellEffects(const Options& oIn, const DataDir& data, PackWriter& pa
         scaleOk = good * 10 >= fxn.records * 8;
     }
     for (uint32_t r = 0; r < fxn.records; ++r) {
-        std::string p = fxn.str(r, 2);
+        std::string p = fxn.str(r, dbc335a::spellVisualEffectName::FilePath);
         if (p.empty()) continue;
-        float s = scaleOk ? fxn.f32(r, 4) : 1.0f;
+        float s = scaleOk ? fxn.f32(r, dbc335a::spellVisualEffectName::Scale) : 1.0f;
         if (!(s >= 0.05f && s <= 20.0f)) s = 1.0f;
-        names[fxn.u32(r, 0)] = {p, s};
+        names[fxn.u32(r, dbc335a::spellVisualEffectName::ID)] = {p, s};
     }
     // ---- SpellVisualKit: up to two effects per kit and where they hang (both hands, else the most telling one)
     struct Col { uint32_t c; uint8_t slot; };
-    // 1.12 (no weapon effects yet): 3 head, 4 chest, 5 base, 6 left hand, 7 right hand, 8 breath, 9..11 special, 12 world,
-    // 13 the kit's sound (5.35b: WoWee's 11..13 for the specials read sound ids as effects). A column is used only when
-    // most of its values name an effect: a column of sounds or flags never does.
-    const Col cols[] = {{6, W3D_SLOT_LHAND}, {7, W3D_SLOT_RHAND}, {9, W3D_SLOT_CHEST}, {5, W3D_SLOT_BASE}, {4, W3D_SLOT_CHEST},
-                        {3, W3D_SLOT_HEAD}, {8, W3D_SLOT_HEAD}, {10, W3D_SLOT_CHEST}, {11, W3D_SLOT_CHEST}, {12, W3D_SLOT_BASE}};
+    // WotLK SpellVisualKit: 3 head, 4 chest, 5 base, 6/7 hands, 8 breath, 9/10 weapons,
+    // 11..13 specials, 14 world effect, 15 sound, 16 shake.
+    const Col cols[] = {{dbc335a::spellVisualKit::LeftHandEffect, W3D_SLOT_LHAND},
+                        {dbc335a::spellVisualKit::RightHandEffect, W3D_SLOT_RHAND},
+                        {dbc335a::spellVisualKit::LeftWeaponEffect, W3D_SLOT_LHAND},
+                        {dbc335a::spellVisualKit::RightWeaponEffect, W3D_SLOT_RHAND},
+                        {dbc335a::spellVisualKit::BaseEffect, W3D_SLOT_BASE},
+                        {dbc335a::spellVisualKit::ChestEffect, W3D_SLOT_CHEST},
+                        {dbc335a::spellVisualKit::HeadEffect, W3D_SLOT_HEAD},
+                        {dbc335a::spellVisualKit::BreathEffect, W3D_SLOT_HEAD},
+                        {dbc335a::spellVisualKit::SpecialEffect0, W3D_SLOT_CHEST},
+                        {dbc335a::spellVisualKit::SpecialEffect1, W3D_SLOT_CHEST},
+                        {dbc335a::spellVisualKit::SpecialEffect2, W3D_SLOT_CHEST},
+                        {dbc335a::spellVisualKit::WorldEffect, W3D_SLOT_BASE}};
     bool colOk[64] = {};
     for (const Col& c : cols) {
         if (c.c >= svk.fields || c.c >= 64) continue;
@@ -79,45 +88,26 @@ bool convertSpellEffects(const Options& oIn, const DataDir& data, PackWriter& pa
         }
         if (n) kits[svk.u32(r, 0)] = k;
     }
-    // ---- SpellVisual. 1.12 as the data shows it (--explain-spell on a real client): 1 precast, 2 cast, 3 impact, 4 state,
-    // 5 state done kit, 6 "has a missile" (0/1), 7 the missile model, 8 path type, 9 destination attachment, 10 missile
-    // sound. (5.35f: the missile was read from 8 and the flag in 6 as a channel kit - no Fireball had a missile.) The
-    // missile column is the one of 7 / 8 whose values name effects; a channel kit column only when one really holds kits
-    // (many different ones) - else a channel shows the precast kit.
+    // ---- SpellVisual: use the WotLK columns directly. Heuristic selection here misread HasMissile (7) as an effect ID
+    // and discarded ChannelKit (6) when the small synthetic/client sample had fewer than three distinct kits.
     auto empty = [](uint32_t v) { return v == 0 || v == 0xFFFFFFFFu; };
-    int misCol = -1;
-    {
-        uint32_t best = 0;
-        for (uint32_t c : {7u, 8u}) {
-            if (c >= sv.fields) continue;
-            uint32_t nz = 0, ok = 0;
-            for (uint32_t r = 0; r < sv.records; ++r)
-                if (const uint32_t v = sv.u32(r, c); !empty(v)) { ++nz; ok += names.count(v) ? 1 : 0; }
-            if (nz && ok * 2 >= nz && ok > best) { best = ok; misCol = (int)c; }
-        }
-    }
-    int chanCol = -1;
-    if (sv.fields > 6) {
-        uint32_t nz = 0, ok = 0;
-        std::set<uint32_t> distinct;
-        for (uint32_t r = 0; r < sv.records; ++r)
-            if (const uint32_t v = sv.u32(r, 6); !empty(v)) { ++nz; ok += kits.count(v) ? 1 : 0; distinct.insert(v); }
-        if (nz && ok * 2 >= nz && distinct.size() >= 3) chanCol = 6;
-    }
     struct Vis { uint32_t id; KitFx st[W3D_SFX_STAGES]; };
     std::map<uint32_t, Vis> visuals;
     for (uint32_t r = 0; r < sv.records; ++r) {
         Vis v{};
-        v.id = sv.u32(r, 0);
+        v.id = sv.u32(r, dbc335a::spellVisual::ID);
         bool any = false;
-        const struct { int col; int stage; } kitCol[5] = {{1, W3D_SFX_PRECAST}, {2, W3D_SFX_CAST}, {3, W3D_SFX_IMPACT},
-                                                           {4, W3D_SFX_STATE}, {chanCol, W3D_SFX_CHANNEL}};
+        const struct { uint32_t col; int stage; } kitCol[] = {
+            {dbc335a::spellVisual::PrecastKit, W3D_SFX_PRECAST},
+            {dbc335a::spellVisual::CastKit, W3D_SFX_CAST},
+            {dbc335a::spellVisual::ImpactKit, W3D_SFX_IMPACT},
+            {dbc335a::spellVisual::StateKit, W3D_SFX_STATE},
+            {dbc335a::spellVisual::ChannelKit, W3D_SFX_CHANNEL}};
         for (const auto& kc : kitCol) {
-            if (kc.col < 0 || (uint32_t)kc.col >= sv.fields) continue;
-            auto it = kits.find(sv.u32(r, (uint32_t)kc.col));
+            auto it = kits.find(sv.u32(r, kc.col));
             if (it != kits.end()) { v.st[kc.stage] = it->second; any = true; }
         }
-        const uint32_t mis = misCol >= 0 ? sv.u32(r, (uint32_t)misCol) : 0;
+        const uint32_t mis = sv.u32(r, dbc335a::spellVisual::MissileModel);
         if (!empty(mis) && names.count(mis)) {
             v.st[W3D_SFX_MISSILE].effect[0] = mis;
             v.st[W3D_SFX_MISSILE].slot[0] = W3D_SLOT_NONE;
@@ -125,7 +115,8 @@ bool convertSpellEffects(const Options& oIn, const DataDir& data, PackWriter& pa
         }
         if (any && v.id) visuals[v.id] = v;
     }
-    std::printf("  spell effects: SpellVisual missile column %d, channel kit column %d\n", misCol, chanCol);
+    std::printf("  spell effects: SpellVisual missile column %u, channel kit column %u\n", dbc335a::spellVisual::MissileModel,
+                dbc335a::spellVisual::ChannelKit);
     // ---- Spell.dbc: SpellVisualID[0] and Speed use their WotLK 3.3.5a columns.
     constexpr uint32_t visCol = dbc335a::spell::SpellVisualID;
     constexpr uint32_t spCol = dbc335a::spell::Speed;
@@ -321,7 +312,8 @@ int explainSpells(const DataDir& data, const std::vector<uint32_t>& ids) {
         const int vr = row(sv, vis);
         if (vr < 0) { std::printf("  visual %u: not in SpellVisual.dbc\n", vis); continue; }
         dump("SpellVisual", sv, vr, 0, 16);
-        for (uint32_t c : {1u, 2u, 3u, 4u, 6u}) {
+        for (uint32_t c : {dbc335a::spellVisual::PrecastKit, dbc335a::spellVisual::CastKit, dbc335a::spellVisual::ImpactKit,
+                           dbc335a::spellVisual::StateKit, dbc335a::spellVisual::ChannelKit}) {
             const uint32_t kit = sv.u32((uint32_t)vr, c);
             if (!kit) continue;
             const int kr = row(svk, kit);
@@ -331,8 +323,10 @@ int explainSpells(const DataDir& data, const std::vector<uint32_t>& ids) {
             for (uint32_t k = 3; k <= 14 && k < svk.fields; ++k)
                 if (const uint32_t e = svk.u32((uint32_t)kr, k); e && row(fxn, e) >= 0) { std::printf("    [%u] ", k); effect(e); }
         }
-        for (uint32_t c = 7; c <= 8; ++c)
-            if (const uint32_t m = sv.u32((uint32_t)vr, c); m && row(fxn, m) >= 0) { std::printf("    missile column %u ", c); effect(m); }
+        if (const uint32_t m = sv.u32((uint32_t)vr, dbc335a::spellVisual::MissileModel); m && row(fxn, m) >= 0) {
+            std::printf("    missile column %u ", dbc335a::spellVisual::MissileModel);
+            effect(m);
+        }
     }
     return 0;
 }

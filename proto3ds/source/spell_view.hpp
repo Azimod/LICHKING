@@ -29,9 +29,11 @@ public:
     int logCount() const { return logN_; }
 
 private:
+    struct ChannelState { uint32_t spell = 0, endMs = 0; };
     Model* modelFor(uint16_t effect);
     sfx::Lasting lasting_;        // stage 5.34: auras, channels, loot sparkles, level-up
     std::vector<sfx::UnitState> units_;
+    std::unordered_map<uint64_t, ChannelState> channels_;
     sfx::Table table_;
     sfx::Director dir_;
     std::vector<Model*> models_;  // by effect index (null = not acquired yet)

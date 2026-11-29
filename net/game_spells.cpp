@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "game.hpp"
+#include "spell_wire.hpp"
 
 #include <cmath>
 
@@ -42,6 +43,7 @@ enum : uint16_t {
     SMSG_REMOVED_SPELL = 0x203, SMSG_SPELLNONMELEEDAMAGELOG = 0x250, SMSG_PERIODICAURALOG = 0x24E,
     SMSG_SPELLDAMAGESHIELD = 0x24F,
     CMSG_CANCEL_AURA = 0x136, SMSG_UPDATE_AURA_DURATION = 0x137,
+    MSG_CHANNEL_START = 0x139, MSG_CHANNEL_UPDATE = 0x13A,
 };
 constexpr uint16_t TARGET_FLAG_UNIT = 0x0002;
 
@@ -627,69 +629,53 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return true;
         }
         case SMSG_SPELL_START: {
-            r.packedGuid();   // casting item
-            uint64_t caster = r.packedGuid();
-            r.u8();           // cast count
-            uint32_t spell = r.u32();
-            r.u32();          // cast flags
-            uint32_t ms = r.u32();
-            if (r.bad) return true;
-            uint64_t tgt = 0;
-            {   // SpellCastTargets: u32 mask, then a packed guid for a unit / object / corpse target
-                uint32_t mask = r.u32();
-                if (!r.bad && (mask & (0x2 | 0x800 | 0x8000 | 0x200))) tgt = r.packedGuid();
-                if (r.bad) { tgt = 0; r.bad = false; }
-            }
+            spellwire::SpellStart packet;
+            if (!spellwire::parseSpellStart(r, packet)) return true;
             {
                 WorldSound w;
                 w.kind = WorldSound::SpellStart;
-                w.src = caster;
-                w.spell = spell;
-                w.castMs = ms;
+                w.src = packet.caster;
+                w.spell = packet.spell;
+                w.castMs = packet.castMs;
                 worldSound(w);
             }
-            if (caster != self_) {   // UI stage 2: the target's cast bar
-                if (ms) unitCasts_[caster] = CastState{true, spell, nowMs, ms, tgt};
+            if (packet.caster != self_) {   // UI stage 2: the target's cast bar
+                if (packet.castMs) unitCasts_[packet.caster] = CastState{true, packet.spell, nowMs, packet.castMs, packet.targets.object};
                 if (unitCasts_.size() > 64) unitCasts_.clear();
                 return true;
             }
             {   // 6.64: the server began the cast about half a round trip after we sent it: move the predicted start there
                 uint32_t start = nowMs;
-                if (cast.active && cast.predicted && cast.spell == spell && nowMs - cast.startMs < 2000) start = cast.startMs + (nowMs - cast.startMs) / 2;
+                if (cast.active && cast.predicted && cast.spell == packet.spell && nowMs - cast.startMs < 2000)
+                    start = cast.startMs + (nowMs - cast.startMs) / 2;
                 cast.startMs = start;
             }
             cast.active = true;
-            cast.spell = spell;
-            cast.durMs = ms;
-            cast.target = tgt;
+            cast.spell = packet.spell;
+            cast.durMs = packet.castMs;
+            cast.target = packet.targets.object;
             cast.predicted = false;
             return true;
         }
         case SMSG_SPELL_GO: {
-            const uint64_t castItem = r.packedGuid();   // the item it was cast from (else the caster again)
-            uint64_t caster = r.packedGuid();
-            r.u8();           // cast count
-            uint32_t spell = r.u32();
-            if (r.bad) return true;
+            spellwire::SpellGo packet;
+            if (!spellwire::parseSpellGo(r, packet)) return true;
+            const uint64_t castItem = packet.castItem;
+            const uint64_t caster = packet.caster;
+            const uint32_t spell = packet.spell;
             {   // 3.3.5a: u32 cast flags, u32 timestamp, packed hit/miss GUIDs, then SpellCastTargets
                 WorldSound w;
                 w.kind = WorldSound::SpellGo;
                 w.src = caster;
                 w.spell = spell;
-                r.u32();       // cast flags
-                r.u32();       // server timestamp
-                uint8_t n = r.u8();
-                for (uint8_t i = 0; i < n && !r.bad; ++i) {
-                    uint64_t t = r.packedGuid();
-                    if (!r.bad && w.nTargets < 4) w.targets[w.nTargets++] = t;
+                w.nTargets = packet.nTargets;
+                for (int i = 0; i < w.nTargets; ++i) w.targets[i] = packet.targets[i];
+                if (!w.nTargets && packet.castTargets.object) {
+                    w.targets[0] = packet.castTargets.object;
+                    w.nTargets = 1;
                 }
-                const uint8_t misses = r.u8();
-                for (uint8_t i = 0; i < misses && !r.bad; ++i) {
-                    r.packedGuid();
-                    r.u8();
-                }
-                r.u32(); // target flags
-                if (r.bad) return true;
+                w.hasTargetPosition = packet.castTargets.hasDestination;
+                memcpy(w.targetPosition, packet.castTargets.destination, sizeof w.targetPosition);
                 worldSound(w);
                 if (WorldObject* o = objects.find(caster)) {   // the release animation
                     o->castGoMs = nowMs ? nowMs : 1;
@@ -724,6 +710,27 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 startCooldown(spell, itemEntry, nowMs);
                 if (!itemEntry) gcdEnd_ = nowMs + kGlobalCooldownMs;   // (items: potions, bandages do not start the GCD)
             }
+            return true;
+        }
+        case MSG_CHANNEL_START: {
+            spellwire::ChannelStart packet;
+            if (!spellwire::parseChannelStart(r, packet)) return true;
+            WorldSound w;
+            w.kind = WorldSound::SpellChannelStart;
+            w.src = packet.caster;
+            w.spell = packet.spell;
+            w.castMs = packet.durationMs;
+            worldSound(w);
+            return true;
+        }
+        case MSG_CHANNEL_UPDATE: {
+            spellwire::ChannelUpdate packet;
+            if (!spellwire::parseChannelUpdate(r, packet)) return true;
+            WorldSound w;
+            w.kind = WorldSound::SpellChannelUpdate;
+            w.src = packet.caster;
+            w.castMs = packet.remainingMs;
+            worldSound(w);
             return true;
         }
         case SMSG_CAST_FAILED: {   // vMaNGOS SMSG_CAST_RESULT: u32 spell, u8 status (0 ok, 2 failed), [u8 reason, args]

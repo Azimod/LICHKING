@@ -143,20 +143,23 @@ EventResult Director::event(const Event& ev, uint32_t nowMs, const float cam[3],
     startStage(v, W3D_SFX_CAST, ev.caster, ev.spell, nowMs, 1200);
     const W3dSpellEffect* mis = table_->effect(v->effect[W3D_SFX_MISSILE][0]);
     const int n = std::min<int>(ev.nTargets, 4);
-    for (int t = 0; t < n; ++t) {
-        const uint64_t target = ev.targets[t];
-        if (!target) continue;
-        if (mis && target != ev.caster) {
+    const int count = n ? n : (ev.hasTargetPosition ? 1 : 0);
+    for (int t = 0; t < count; ++t) {
+        const uint64_t target = t < n ? ev.targets[t] : 0;
+        if (!target && !(t >= n && ev.hasTargetPosition)) continue;
+        if (mis && (target != ev.caster || (t >= n && ev.hasTargetPosition))) {
             Active a{};
             a.effect = v->effect[W3D_SFX_MISSILE][0];
             a.stage = W3D_SFX_MISSILE;
             a.slot = W3D_SLOT_NONE;
             a.unit = ev.caster;
             a.target = target;
+            a.fixedTarget = !target && t >= n && ev.hasTargetPosition;
             a.spell = ev.spell;
             a.startMs = nowMs;
             a.endMs = nowMs + 4000;   // never longer than that in the air
             if (!where(ev.caster, W3D_SLOT_RHAND, a.pos, &yaw)) memcpy(a.pos, cp, sizeof cp);
+            if (a.fixedTarget) memcpy(a.goal, ev.targetPosition, sizeof a.goal);
             a.speed = speed > 0 ? speed : 20.0f;
             a.scale = mis->scale;
             a.impact[0] = v->effect[W3D_SFX_IMPACT][0];
@@ -165,8 +168,28 @@ EventResult Director::event(const Event& ev, uint32_t nowMs, const float cam[3],
             a.impactSlot[1] = v->slot[W3D_SFX_IMPACT][1];
             if (add(a)) ++stats_.missiles;
         } else {
-            startStage(v, W3D_SFX_IMPACT, target, ev.spell, nowMs, 1500);
-            ++stats_.impacts;
+            if (!target && t >= n && ev.hasTargetPosition) {
+                for (int k = 0; k < 2; ++k) {
+                    const uint16_t effect = v->effect[W3D_SFX_IMPACT][k];
+                    const W3dSpellEffect* ef = table_->effect(effect);
+                    if (!ef) continue;
+                    Active a{};
+                    a.effect = effect;
+                    a.stage = W3D_SFX_IMPACT;
+                    a.slot = W3D_SLOT_NONE;
+                    a.spell = ev.spell;
+                    a.startMs = nowMs;
+                    a.endMs = nowMs + 1500;
+                    a.scale = ef->scale;
+                    a.fixedTarget = true;
+                    memcpy(a.pos, ev.targetPosition, sizeof a.pos);
+                    a.impact[0] = a.impact[1] = W3D_SFX_NONE;
+                    if (add(a)) ++stats_.impacts;
+                }
+            } else {
+                startStage(v, W3D_SFX_IMPACT, target ? target : ev.caster, ev.spell, nowMs, 1500);
+                ++stats_.impacts;
+            }
         }
     }
     return stats_.started != startedBefore ? kEvStarted : kEvNothing;
@@ -225,10 +248,15 @@ void Director::update(uint32_t nowMs, const Resolver& where, std::vector<Placed>
         if (a.stage == W3D_SFX_MISSILE) {
             if (emitting && !a.arrived) {
                 float goal[3], yaw;
-                if (!where(a.target, W3D_SLOT_CHEST, goal, &yaw)) {
+                bool hasGoal = true;
+                if (a.fixedTarget) {
+                    memcpy(goal, a.goal, sizeof goal);
+                } else if (!where(a.target, W3D_SLOT_CHEST, goal, &yaw)) {
                     a.endMs = nowMs;   // the target is gone: the missile just fades
                     p.emitting = false;
-                } else {
+                    hasGoal = false;
+                }
+                if (hasGoal) {
                     const float dt = std::min(0.1f, (float)(nowMs - a.startMs) / 1000.0f);
                     a.startMs = nowMs;   // from here on startMs is "last moved"
                     float d[3] = {goal[0] - a.pos[0], goal[1] - a.pos[1], goal[2] - a.pos[2]};
@@ -239,7 +267,9 @@ void Director::update(uint32_t nowMs, const Resolver& where, std::vector<Placed>
                         a.arrived = true;
                         a.endMs = nowMs;   // the missile stops emitting, its trail fades
                         Active hit{};
-                        hit.unit = a.target;
+                        hit.unit = a.fixedTarget ? 0 : a.target;
+                        hit.fixedTarget = a.fixedTarget;
+                        memcpy(hit.pos, goal, sizeof hit.pos);
                         hit.spell = a.spell;
                         for (int k = 0; k < 2; ++k) hit.impact[k] = a.impact[k], hit.impactSlot[k] = a.impactSlot[k];
                         arrivals.push_back(hit);
@@ -255,14 +285,18 @@ void Director::update(uint32_t nowMs, const Resolver& where, std::vector<Placed>
             memcpy(p.pos, a.pos, sizeof a.pos);
         } else {
             float yaw = 0;
-            if (!where(a.unit, a.slot == W3D_SLOT_NONE ? (int)W3D_SLOT_BASE : (int)a.slot, p.pos, &yaw)) {
-                if (emitting) a.endMs = nowMs;   // the unit went away
-                p.emitting = false;
+            if (a.fixedTarget) {
                 memcpy(p.pos, a.pos, sizeof a.pos);
             } else {
-                memcpy(a.pos, p.pos, sizeof a.pos);
+                if (!where(a.unit, a.slot == W3D_SLOT_NONE ? (int)W3D_SLOT_BASE : (int)a.slot, p.pos, &yaw)) {
+                    if (emitting) a.endMs = nowMs;   // the unit went away
+                    p.emitting = false;
+                    memcpy(p.pos, a.pos, sizeof a.pos);
+                } else {
+                    memcpy(a.pos, p.pos, sizeof a.pos);
+                }
+                p.rot[2] = yaw;
             }
-            p.rot[2] = yaw;
         }
         out.push_back(p);
         ++i;
@@ -276,6 +310,8 @@ void Director::update(uint32_t nowMs, const Resolver& where, std::vector<Placed>
             a.stage = W3D_SFX_IMPACT;
             a.slot = h.impactSlot[k];
             a.unit = h.unit;
+            a.fixedTarget = h.fixedTarget;
+            memcpy(a.pos, h.pos, sizeof a.pos);
             a.spell = h.spell;
             a.startMs = nowMs;
             a.endMs = nowMs + 1500;

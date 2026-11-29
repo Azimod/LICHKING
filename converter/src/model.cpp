@@ -1405,12 +1405,20 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
         }
         src.subs.push_back(std::move(s));
     }
-    if (src.subs.empty() && (!glows.empty() || particlesOnly || collisionOnly)) {   // nothing but glow cards / particles: one empty triangle carries them
+    if (src.subs.empty() && (!glows.empty() || particlesOnly || collisionOnly)) {   // nothing but glow cards / particles: a tiny triangle carries them
         ModelSource::Sub s;
         s.texId = UINT32_MAX;
         s.blend = W3D_BLEND_ADD;
         s.flags = 0;
-        s.idx = {0, 0, 0};
+        const uint32_t first = (uint32_t)src.verts.size();
+        const float carrier[3][3] = {{0.0f, 0.0f, 0.0f}, {0.01f, 0.0f, 0.0f}, {0.0f, 0.01f, 0.0f}};
+        for (const float* p : carrier) {
+            ModelSource::V v{};
+            std::memcpy(v.p, p, sizeof v.p);
+            v.n[2] = 1.0f;
+            src.verts.push_back(v);
+        }
+        s.idx = {first, first + 1, first + 2};
         src.subs.push_back(std::move(s));
     }
     if (src.subs.empty()) { ++st.modelsFailed; return 0; }

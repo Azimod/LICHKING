@@ -4,9 +4,10 @@ DBCs and the effect models they name.
     python3 gen_spellfx_data.py <Data dir> <expect.json>
 
 Spells: 78 "Heroic Strike" (no visual: finds the name column), twelve Fireball ranks (visual 10: precast fire in both
-hands, cast at the feet, a flying fireball, impact on the chest; missile speed 20 in column 34), Frostbolt (visual 11:
+hands, cast at the feet, a flying fireball, impact on the chest; missile speed 20 in Spell.dbc column 47), Frostbolt (visual 11:
 a missile only, speed 28), twelve heals (visual 12: precast on the chest, impact at the feet; speed 0) and Smite (visual
-13: its effect model is missing from the client - counted as failed, the visual dropped).
+13: its effect model is missing from the client - counted as failed, the visual dropped). Arcane Missiles exercises the
+WotLK channel kit at SpellVisual column 6.
 """
 import json, os, struct, sys
 
@@ -36,10 +37,10 @@ def dbc(name, fields, rows):
     open(path("DBFilesClient\\" + name), "wb").write(
         b"WDBC" + struct.pack("<IIII", len(rows), fields, fields * 4, len(strs)) + recs + bytes(strs))
 
-# ---- Spell.dbc: 173 fields, name at 120 (English), visual at 115, missile speed at 34
-NAME, VIS, SPEED = 120, 115, 34
+# ---- WotLK 3.3.5a Spell.dbc: localized name begins at 136, visual at 131, missile speed at 47.
+FIELDS, NAME, VIS, SPEED = 234, 136, 131, 47
 def spell(sid, name, vis, speed):
-    r = [0] * 173
+    r = [0] * FIELDS
     r[0] = sid; r[NAME] = name; r[VIS] = vis; r[SPEED] = float(speed)
     r[20] = (sid * 7919) % 1000   # a busy integer column that must not pass for the speed
     return r
@@ -51,29 +52,32 @@ rows += [spell(116, "Frostbolt", 11, 28)]
 rows += [spell(s, "Heal", 12, 0) for s in heals]
 rows += [spell(585, "Smite", 13, 0)]
 rows += [spell(17, "Power Word: Shield", 14, 0), spell(689, "Drain Life", 15, 0)]   # stage 5.34: an aura, a channel
-dbc("Spell.dbc", 173, rows)
+rows += [spell(5143, "Arcane Missiles", 16, 0)]
+dbc("Spell.dbc", FIELDS, rows)
 
-# ---- SpellVisual as 1.12 has it (5.35f, from a real client): id, precast kit, cast kit, impact kit, state kit, state
-#      done kit, has missile (0/1), missile model, path type, destination attachment, missile sound ...
+# ---- WotLK SpellVisual: id, precast kit, cast kit, impact kit, state kit, state-done kit, channel kit,
+#      has missile, missile model, missile path, destination attachment, missile sound ...
 dbc("SpellVisual.dbc", 16, [
-    [10, 100, 101, 102, 0, 0, 1, 1003, 0, 1],
-    [11, 0, 0, 0, 0, 0, 1, 1007, 0, 1],
+    [10, 100, 101, 102, 0, 0, 0, 1, 1003, 0, 1],
+    [11, 0, 0, 0, 0, 0, 0, 1, 1007, 0, 1],
     [12, 103, 0, 104],
     [13, 0, 0, 105],
     [14, 0, 0, 0, 106],               # state kit (column 4): the shield around the unit while the aura lasts
-    [15, 107],                        # 1.12 has no channel kit: a channel shows the precast kit (in the hands)
+    [15, 0, 0, 0, 0, 0, 107],        # Drain Life: channel kit at column 6
+    [16, 0, 0, 0, 0, 0, 108],        # Arcane Missiles: channel kit at column 6
 ])
-# ---- SpellVisualKit: id, start anim, anim, head 3, chest 4, base 5, left hand 6, right hand 7, breath 8, weapons 9/10,
-#      special 9..11 (1.12 has no weapon effects), world 12, sound 13 (11 is still a special: the test keeps it)
+# ---- WotLK SpellVisualKit: id, start anim, anim, head 3, chest 4, base 5, hands 6/7, breath 8, weapons 9/10,
+#      specials 11..13, world effect 14, sound 15, shake 16.
 def kit(kid, **eff):
     r = [0] * 20; r[0] = kid
-    for c in range(3, 13): r[c] = 0xFFFFFFFF   # 1.12: an empty effect cell is -1
-    cols = dict(head=3, chest=4, base=5, lhand=6, rhand=7, breath=8, special=11)
+    for c in range(3, 15): r[c] = 0xFFFFFFFF
+    cols = dict(head=3, chest=4, base=5, lhand=6, rhand=7, breath=8, lweapon=9, rweapon=10,
+                special=11, special1=12, special2=13, world=14)
     for k, v in eff.items(): r[cols[k]] = v
     return r
 dbc("SpellVisualKit.dbc", 20, [kit(100, lhand=1001, rhand=1001), kit(101, base=1002), kit(102, chest=1004),
                                kit(103, special=1005), kit(104, base=1006), kit(105, chest=1009),
-                               kit(106, base=1010), kit(107, rhand=1011)])
+                               kit(106, base=1010), kit(107, rhand=1011), kit(108, rhand=1012)])
 # ---- SpellVisualEffectName: id, name, file, area effect size, scale
 dbc("SpellVisualEffectName.dbc", 5, [
     [1001, "FireHand", "Spells\\Fire_Hand.mdx", 0.0, 1.0],
@@ -86,6 +90,7 @@ dbc("SpellVisualEffectName.dbc", 5, [
     [1009, "Smite", "Spells\\Missing_Model.mdx", 0.0, 1.0],
     [1010, "Shield", "Spells\\Shield_State_Base.mdx", 0.0, 1.0],
     [1011, "DrainLife", "Spells\\Shadow_Channel_Hand.mdx", 0.0, 1.0],
+    [1012, "ArcaneMissiles", "Spells\\Arcane_Missiles_Hand.mdx", 0.0, 1.0],
 ])
 
 # ---- the effect models: a small additive quad and one emitter each (a glow card on the fireball)
@@ -129,6 +134,7 @@ def effect_anim(name, emitter):
     open(path("Spells\\" + name + ".m2"), "wb").write(m)
 effect_anim("Shield_State_Base", dict(fire, rate=15.0, pos=(0.8, 0.0, 0.3)))
 effect("Shadow_Channel_Hand", dict(fire, colors=[(120, 40, 160, 255), (80, 20, 120, 200), (20, 0, 40, 0)]))
+effect("Arcane_Missiles_Hand", dict(fire, colors=[(100, 180, 255, 255), (80, 100, 255, 200), (20, 30, 120, 0)]))
 # the level-up flash and the loot sparkle (not spells: fixed paths)
 def special(rel, name):
     q = [(-0.2, 0.0, 0.0), (0.2, 0.0, 0.0), (0.2, 0.0, 0.4), (-0.2, 0.0, 0.4)]
@@ -139,6 +145,7 @@ def special(rel, name):
 special("Spells\\LevelUp\\LevelUp.m2", "LevelUp")
 special("Particles\\LootFX.m2", "LootFX")
 
-json.dump({"fireballs": fireballs, "heals": heals, "frostbolt": 116, "smite": 585, "speed_column": SPEED,
-           "visuals": 5, "spells": len(fireballs) + len(heals) + 3, "models": 11, "failed": 1, "animated": 1}, open(expect_path, "w"), indent=1)
+json.dump({"fireballs": fireballs, "heals": heals, "frostbolt": 116, "arcane_missiles": 5143, "smite": 585,
+           "speed_column": SPEED, "visuals": 6, "spells": len(fireballs) + len(heals) + 4, "models": 12,
+           "failed": 1, "animated": 1}, open(expect_path, "w"), indent=1)
 print("spell fx data written to", out)

@@ -66,6 +66,10 @@ int main(int argc, char** argv) {
     CHECK(fb && fabsf(sp - 20.0f) < 0.01f, "Fireball: visual, speed 20 (%.1f)", sp);
     const W3dSpellVisual* fr = t.visualOf(116, &sp);
     CHECK(fr && fabsf(sp - 28.0f) < 0.01f, "Frostbolt: speed 28 (%.1f)", sp);
+    CHECK(fr && fr->effect[W3D_SFX_MISSILE][0] != W3D_SFX_NONE, "Frostbolt missile resolves from SpellVisual");
+    const W3dSpellVisual* am = t.visualOf(5143, &sp);
+    CHECK(am && am->effect[W3D_SFX_CHANNEL][0] != W3D_SFX_NONE &&
+          am->slot[W3D_SFX_CHANNEL][0] == W3D_SLOT_RHAND, "Arcane Missiles: channel kit effect on the right hand");
     CHECK(!t.visualOf(585, nullptr), "Smite: its model is missing, no visual");
     CHECK(!t.visualOf(78, nullptr), "Heroic Strike: nothing");
     if (fb) {
@@ -158,6 +162,23 @@ int main(int argc, char** argv) {
     now += 4000;
     d.update(now, where, out);
 
+    // ---- a ground-targeted projectile uses SpellCastTargets destination coordinates
+    e = sfx::Event(); e.kind = sfx::Event::Go; e.caster = 1; e.spell = 133;
+    e.hasTargetPosition = true; e.targetPosition[0] = 5; e.targetPosition[1] = 6; e.targetPosition[2] = 0;
+    d.event(e, now, cam, where);
+    uint32_t groundHit = 0;
+    for (int f = 0; f < 40 && !groundHit; ++f) {
+        now += 33;
+        d.update(now, where, out);
+        for (const sfx::Placed& p : out) {
+            if (p.stage == W3D_SFX_IMPACT && p.emitting && fabsf(p.pos[0] - 5) < 0.01f &&
+                fabsf(p.pos[1] - 6) < 0.01f && fabsf(p.pos[2]) < 0.01f) groundHit = now;
+        }
+    }
+    CHECK(groundHit != 0, "a destination-only spell missile flies and impacts at its coordinates");
+    now += 4000;
+    d.update(now, where, out);
+
     // ---- Heal on oneself: precast on the chest, impact at the feet at once (no missile)
     e = sfx::Event(); e.kind = sfx::Event::Start; e.caster = 1; e.spell = 2050; e.castMs = 1500;
     d.event(e, now, cam, where);
@@ -169,6 +190,15 @@ int main(int argc, char** argv) {
     int healImp = 0;
     for (const sfx::Placed& p : out) healImp += p.stage == W3D_SFX_IMPACT && p.emitting && fabsf(p.pos[2]) < 0.01f;
     CHECK(healImp == 1, "self heal: impact at the feet right away");
+    e = sfx::Event(); e.kind = sfx::Event::Go; e.caster = 1; e.spell = 2050;
+    e.hasTargetPosition = true; e.targetPosition[0] = -2; e.targetPosition[1] = 4;
+    d.event(e, now + 1600, cam, where);
+    d.update(now + 1600, where, out);
+    bool groundImpact = false;
+    for (const sfx::Placed& p : out)
+        if (p.stage == W3D_SFX_IMPACT && p.emitting && fabsf(p.pos[0] + 2) < 0.01f && fabsf(p.pos[1] - 4) < 0.01f)
+            groundImpact = true;
+    CHECK(groundImpact, "an instant spell impact uses the explicit destination");
     now += 6000;
     d.update(now, where, out);
 
@@ -216,12 +246,14 @@ int main(int argc, char** argv) {
     units[10] = {{3, 0, 0}, 0};
     units[11] = {{4, 2, 0}, 0};
     units[12] = {{5, -2, 0}, 0};
+    units[13] = {{6, 1, 0}, 0};
     uint32_t aurasOf10[48] = {};
     aurasOf10[3] = 17;   // Power Word: Shield (its state kit: at the feet)
-    std::vector<sfx::UnitState> us(3);
+    std::vector<sfx::UnitState> us(4);
     us[0].guid = 10; us[0].dist2 = 9; us[0].auras = aurasOf10; us[0].auraCount = 48; us[0].player = true; us[0].level = 10;
     us[1].guid = 11; us[1].dist2 = 20; us[1].channel = 689;   // Drain Life
     us[2].guid = 12; us[2].dist2 = 29; us[2].dead = true; us[2].lootable = true;
+    us[3].guid = 13; us[3].dist2 = 37; us[3].channel = 5143;  // Arcane Missiles
     auto stageCount = [&](int stage, uint64_t* atUnit = nullptr) {
         int n = 0;
         for (const sfx::Placed& p : out) if (p.stage == stage && p.emitting) { ++n; (void)atUnit; }
@@ -229,14 +261,16 @@ int main(int argc, char** argv) {
     };
     L.update(d, t, us, now);
     d.update(now, where, out);
-    CHECK(L.auras() == 1 && L.channels() == 1 && L.loot() == 1, "an aura, a channel, a sparkle (%zu %zu %zu)", L.auras(), L.channels(), L.loot());
+    CHECK(L.auras() == 1 && L.channels() == 2 && L.loot() == 1, "an aura, two channels, a sparkle (%zu %zu %zu)", L.auras(),
+          L.channels(), L.loot());
     CHECK(stageCount(W3D_SFX_STATE) == 2, "the shield and the sparkle loop (%d)", stageCount(W3D_SFX_STATE));
-    CHECK(stageCount(W3D_SFX_CHANNEL) == 1, "the channel in the hand (%d)", stageCount(W3D_SFX_CHANNEL));
+    CHECK(stageCount(W3D_SFX_CHANNEL) == 2, "both channel effects loop (%d)", stageCount(W3D_SFX_CHANNEL));
     for (int f = 0; f < 120; ++f) { now += 33; L.update(d, t, us, now); d.update(now, where, out); }
-    CHECK(stageCount(W3D_SFX_STATE) == 2 && stageCount(W3D_SFX_CHANNEL) == 1, "they last (4 s later)");
+    CHECK(stageCount(W3D_SFX_STATE) == 2 && stageCount(W3D_SFX_CHANNEL) == 2, "they last (4 s later)");
     // the aura goes, the channel ends, the corpse was looted, the player gains a level
     aurasOf10[3] = 0;
     us[1].channel = 0;
+    us[3].channel = 0;
     us[2].lootable = false;
     us[0].level = 11;
     L.update(d, t, us, now);
