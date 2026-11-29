@@ -62,9 +62,12 @@ int main() {
     CHECK(s.cooldownLeftMs(1784, 3000) == 0, "Stealth: no cooldown while it lasts");
     { Writer w; w.u32(1784); w.u64(me); s.handle(0x135, w.b, 9000); }
     CHECK(s.cooldownLeftMs(1784, 9000) == 10000, "Stealth: 10 s from the event");
-    // an equipped trinket: SMSG_ITEM_COOLDOWN = 30 s on its spell; SMSG_CLEAR_COOLDOWN ends one
-    { Writer w; w.u64(0x4000000000000999ull); w.u32(23723); s.handle(0x0B0, w.b, 10000); }
-    CHECK(s.cooldownLeftMs(23723, 10000) == 30000, "item cooldown 30 s");
+    // SMSG_ITEM_COOLDOWN supplies the item's actual duration; SMSG_CLEAR_COOLDOWN ends a cooldown
+    { Writer w; w.u64(0x4000000000000999ull); w.u32(23723); w.u32(42000); s.handle(0x0B0, w.b, 10000); }
+    CHECK(s.cooldownLeftMs(23723, 10000) == 42000 && s.cooldownTotalMs(23723) == 42000,
+          "WotLK item cooldown uses the server's duration");
+    { Writer w; w.u64(0x4000000000000998ull); w.u32(23724); s.handle(0x0B0, w.b, 10000); }
+    CHECK(s.cooldownLeftMs(23724, 10000) == 30000, "12-byte legacy item cooldown retains its 30 s fallback");
     { Writer w; w.u32(100); w.u64(me); s.handle(0x1DE, w.b, 10500); }
     go(0, 100, 10000);
     { Writer w; w.u32(100); w.u64(me); s.handle(0x1DE, w.b, 10500); }

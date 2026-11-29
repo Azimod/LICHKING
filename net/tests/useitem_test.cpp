@@ -170,7 +170,12 @@ int main() {
     item(16114, 19938);   // Foreman's Blackjack: Awaken Peon, needs the peon
     item(117, 433);       // bread: self
     item(6948, 8690);     // Hearthstone: self
+    item(118, 439);       // Minor Healing Potion: self
+    item(159, 430);       // Refreshing Spring Water: self
     s.spellNames.addSelfCast(8690);
+    s.spellNames.addSelfCast(433);
+    s.spellNames.addSelfCast(439);
+    s.spellNames.addSelfCast(430);
     InvItem blackjack, bread;
     blackjack.bag = 255; blackjack.slot = 23; blackjack.entry = 16114; blackjack.guid = 0x4000000000001001ull;
     bread.bag = 255; bread.slot = 24; bread.entry = 117; bread.guid = 0x4000000000001002ull;
@@ -207,6 +212,38 @@ int main() {
     s.useItem(hearthstone, 70);
     CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 255, 25, 8690, hearthstone.guid, 0),
           "Hearthstone (6948) -> spell 8690 and self target");
+    {
+        Writer w;
+        w.packedGuid(hearthstone.guid); w.packedGuid(me); w.u8(0); w.u32(8690);
+        w.u32(0); w.u32(10000); w.u32(0);
+        s.handle(0x131, w.b, 80);
+        CHECK(s.cast.active && s.cast.spell == 8690 && s.cast.durMs == 10000 && s.cast.target == 0,
+              "SMSG_SPELL_START confirms Hearthstone's self-targeted cast");
+        Writer failed;
+        failed.u8(0); failed.u32(8690); failed.u8(46);
+        s.handle(0x130, failed.b, 90);
+        CHECK(!s.cast.active && s.lastCastFail == 46 && s.lastCastFailMs == 90,
+              "WotLK SMSG_CAST_FAILED clears and reports an aborted Hearthstone cast");
+    }
+
+    InvItem potion;
+    potion.bag = 19; potion.slot = 2; potion.entry = 118; potion.guid = 0x4000000000001007ull;
+    sent.clear();
+    s.useItem(potion, 72);
+    CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 19, 2, 439, potion.guid, 0),
+          "potion in an additional bag -> WotLK spell ID and self target");
+
+    InvItem water;
+    water.bag = 255; water.slot = 27; water.entry = 159; water.guid = 0x4000000000001008ull;
+    sent.clear();
+    s.useItem(water, 73);
+    CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 255, 27, 430, water.guid, 0),
+          "water in the backpack -> WotLK spell ID and self target");
+
+    sent.clear();
+    s.useItem(bread, 74);
+    CHECK(sent.size() == 1 && useItemPacketMatches(sent[0], 255, 24, 433, bread.guid, 0),
+          "food in the backpack -> WotLK spell ID and self target");
 
     s.spellNames.addSelfCast(90001);
     itemWithTrigger(900001, 90001, 5);

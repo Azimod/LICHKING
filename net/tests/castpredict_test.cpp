@@ -56,8 +56,9 @@ int main() {
     s.cooldownLeftMs(133, 0);
     s.castSpell(133, 30000);
     CHECK(s.cast.active && s.cast.predicted, "predicted again");
-    { Writer w; w.u32(133); w.u8(2); w.u8(0); s.handle(0x130, w.b, 30100); }
-    CHECK(!s.cast.active, "SMSG_CAST_FAILED rolls the bar back");
+    { Writer w; w.u8(0); w.u32(133); w.u8(46); s.handle(0x130, w.b, 30100); }
+    CHECK(!s.cast.active && s.lastCastFail == 46 && s.lastCastFailMs == 30100,
+          "WotLK SMSG_CAST_FAILED reads cast count, spell ID and result in order");
     // an instant spell has no bar
     s.spells.push_back(78);
     s.castSpell(78, 40000);

@@ -36,7 +36,7 @@ enum : uint16_t {
     CMSG_SET_ACTION_BUTTON = 0x128, SMSG_ACTION_BUTTONS = 0x129, SMSG_INITIAL_SPELLS = 0x12A,
     SMSG_TALENTS_INFO = 0x4C0,
     SMSG_LEARNED_SPELL = 0x12B, CMSG_CAST_SPELL = 0x12E, CMSG_CANCEL_CAST = 0x12F,
-    SMSG_CAST_FAILED = 0x130,   // SMSG_CAST_RESULT in vMaNGOS
+    SMSG_CAST_FAILED = 0x130,
     SMSG_SPELL_FAILED_OTHER = 0x2A6,
     SMSG_SPELL_START = 0x131, SMSG_SPELL_GO = 0x132, SMSG_SPELL_FAILURE = 0x133, SMSG_SPELL_COOLDOWN = 0x134,
     SMSG_COOLDOWN_EVENT = 0x135, SMSG_SPELLHEALLOG = 0x150, SMSG_CLEAR_COOLDOWN = 0x1DE, SMSG_ITEM_COOLDOWN = 0x0B0,
@@ -733,17 +733,14 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
             worldSound(w);
             return true;
         }
-        case SMSG_CAST_FAILED: {   // vMaNGOS SMSG_CAST_RESULT: u32 spell, u8 status (0 ok, 2 failed), [u8 reason, args]
-            uint32_t spell = r.u32();
-            uint8_t status = r.u8();
+        case SMSG_CAST_FAILED: {   // WotLK: u8 cast count, u32 spell, u8 SpellCastResult
+            r.u8();   // cast count
+            const uint32_t spell = r.u32();
+            const uint8_t res = r.u8();
             if (r.bad) return true;
-            // The server sends status 0 after every cast that worked: that is not a failure (it must neither
-            // clear the cast bar of a spell with a cast time nor print anything).
-            if (status == 0) return true;
+            if (res == 0) return true;   // SPELL_FAILED_SUCCESS
             // 7.19: the cast never went off (Charge while moving, out of line of sight ...): no sword work either
             if (attackAfterCast_ == spell) attackAfterCast_ = 0;
-            uint8_t res = r.u8();
-            if (r.bad) return true;
             if (cast.spell == spell) cast = CastState();
             // 7.11: no "@friend" data (old spells.txt): a refusal "invalid target" with an enemy selected is tried once at
             // ourselves - a helpful spell then goes off, a harmful one is refused again
@@ -834,11 +831,16 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
             if (!r.bad && g == self_) startCooldown(spell, 0, nowMs, true);
             return true;
         }
-        case SMSG_ITEM_COOLDOWN: {   // u64 item, u32 spell: an equipped item's on-use spell is locked (30 s, Player::...)
+        case SMSG_ITEM_COOLDOWN: {   // WotLK: u64 item, u32 spell, u32 duration; old 12-byte servers imply 30 s
+            const size_t size = r.left();
             const uint64_t item = r.u64();
             const uint32_t spell = r.u32();
+            const uint32_t duration = size >= 16 ? r.u32() : (size == 12 ? 30000u : 0u);
             (void)item;
-            if (!r.bad && spell) { cooldownEnd_[spell] = nowMs + 30000; cooldownLen_[spell] = 30000; }
+            if (!r.bad && spell && duration && duration < 24u * 3600u * 1000u) {
+                cooldownEnd_[spell] = nowMs + duration;
+                cooldownLen_[spell] = duration;
+            }
             return true;
         }
         case SMSG_UPDATE_AURA_DURATION: {   // u8 slot, u32 ms (our own auras)

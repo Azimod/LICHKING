@@ -122,7 +122,7 @@ int main() {
     s.mover.reset(0, 0, 0, 0, 30000);
     out.clear();
     s.castSpell(100, 30100);
-    { Writer w; w.u32(100); w.u8(2); w.u8(46); s.handle(0x130, w.b, 30200); }   // SMSG_CAST_FAILED: "while moving"
+    { Writer w; w.u8(0); w.u32(100); w.u8(46); s.handle(0x130, w.b, 30200); }   // SMSG_CAST_FAILED: "while moving"
     s.mover.reset(17, 0, 0, 0, 30300);
     s.update(30400);
     CHECK(sent(SWING) == 0 && !s.attackWanted() && !s.inCombat(), "a refused charge never starts the attack");

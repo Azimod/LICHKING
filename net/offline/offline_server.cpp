@@ -742,8 +742,8 @@ void OfflineSession::sendCastFailed(const Entity& caster, uint32_t spell, uint8_
         return;
     }
     Writer w;
+    w.u8(0);        // cast count
     w.u32(spell);
-    w.u8(2);        // failed
     w.u8(out);
     send(SMSG_CAST_FAILED, w.b);
 }
