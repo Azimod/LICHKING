@@ -2,7 +2,7 @@
 // update fields, the loot window, use / equip / unequip / destroy, item push results and inventory errors.
 //
 // Layouts from TrinityCore 3.3.5a: WorldSession::HandleItemQuerySingleOpcode (static item data, 10 stats,
-// 5 damages, 5 spells), WorldPackets::Item (AutoEquipItem, AutoStoreBagItem, DestroyItem,
+// 2 damages, 5 spells), WorldPackets::Item (AutoEquipItem, AutoStoreBagItem, DestroyItem,
 // InventoryChangeFailure, ItemPushResult), WorldPackets::Spell::UseItem, WorldPackets::Loot (LootResponse,
 // LootRemoved, LootMoneyNotify). Field indices from UpdateFields.h (see objects.hpp).
 #include <algorithm>
@@ -780,9 +780,49 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             r.cstr(); r.cstr(); r.cstr();   // names 2..4: always empty
             i.displayId = r.u32();
             i.quality = r.u32();
+
+            const size_t postQualityPos = r.pos;
+            struct PriceLayout {
+                uint32_t flags = 0, buyPrice = 0, sellPrice = 0, inventoryType = 0;
+                int score = -1;
+            };
+            const auto scorePriceLayout = [&](bool hasBuyCount) {
+                PriceLayout out;
+                const size_t required = hasBuyCount ? 40u : 36u;
+                if (r.left() < required) return out;
+
+                Reader probe(data, postQualityPos);
+                out.flags = probe.u32();                         // Flags
+                probe.u32();                                    // FlagsExtra
+                const uint32_t buyCount = hasBuyCount ? probe.u32() : 1;
+                const uint32_t buyPrice = probe.u32();
+                out.sellPrice = probe.u32();
+                out.inventoryType = probe.u32();
+                const uint32_t allowableClass = probe.u32();
+                const uint32_t allowableRace = probe.u32();
+                const uint32_t itemLevel = probe.u32();
+                const uint32_t requiredLevel = probe.u32();
+                out.buyPrice = buyPrice;
+
+                out.score = 0;
+                if (out.inventoryType <= 28) ++out.score;
+                if (allowableClass == UINT32_MAX || (allowableClass & ~0x7FFu) == 0) ++out.score;
+                if (allowableRace == UINT32_MAX || (allowableRace & ~0x7FFu) == 0) ++out.score;
+                if (itemLevel <= 1000) ++out.score;
+                if (requiredLevel <= 255) ++out.score;
+                if (out.sellPrice <= buyPrice) ++out.score;
+                if (hasBuyCount && buyCount > 100) out.score -= 2;
+                return out;
+            };
+            const PriceLayout withBuyCount = scorePriceLayout(true);
+            const PriceLayout withoutBuyCount = scorePriceLayout(false);
+            const bool hasBuyCount = withBuyCount.score >= withoutBuyCount.score;
+            const PriceLayout& price = hasBuyCount ? withBuyCount : withoutBuyCount;
+            if (price.score < 0) return true;
+
             i.flags = r.u32();
-            r.u32();                            // flagsExtra
-            r.u32();                            // buyCount
+            r.u32();                                    // flagsExtra
+            if (hasBuyCount) r.u32();                   // buyCount
             i.buyPrice = r.u32();
             i.sellPrice = r.u32();
             i.inventoryType = r.u32();
@@ -798,9 +838,14 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             if (r.bad) return true;         // the name and the basics are what the UI needs: keep going only if complete
             const uint32_t statsCount = r.u32();
             if (statsCount > 10) return true;
-            for (uint32_t k = 0; k < statsCount; ++k) {
-                i.statType[k] = (int32_t)r.u32();
-                i.statValue[k] = (int32_t)r.u32();
+            if (!r.need(10u * 8u)) return true;
+            for (uint32_t k = 0; k < 10; ++k) {
+                const int32_t statType = (int32_t)r.u32();
+                const int32_t statValue = (int32_t)r.u32();
+                if (k < statsCount) {
+                    i.statType[k] = statType;
+                    i.statValue[k] = statValue;
+                }
             }
             r.u32(); r.u32();               // scaling stat distribution / value
             for (int k = 0; k < 2; ++k) {

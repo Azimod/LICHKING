@@ -49,7 +49,8 @@ def item_query_response(entry):
     b += struct.pack("<IIIII", inv, 0xFFFFFFFF, 0xFFFFFFFF, 1, 0)                         # inv type, classes, races, ilvl, req lvl
     b += struct.pack("<7I", 0, 0, 0, 0, 0, 0, 0)                                          # skill .. rep rank
     b += struct.pack("<III", 0, stack, slots)                                             # max count, stackable, slots
-    b += struct.pack("<I", 0) + struct.pack("<II", 0, 0)                                  # stats count, scaling stats
+    b += struct.pack("<I", 0) + struct.pack("<20I", *([0] * 20))                         # stats count, ten fixed stat pairs
+    b += struct.pack("<II", 0, 0)                                                        # scaling stats
     for k in range(2):
         b += struct.pack("<ffI", 1.0, 3.0, 0) if (k == 0 and cls == 2) else struct.pack("<ffI", 0, 0, 0)
     b += struct.pack("<7I", 30 if cls == 4 else 0, 0, 0, 0, 0, 0, 0)                     # armor + 6 resistances

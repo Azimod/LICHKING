@@ -47,14 +47,16 @@ static Bytes itemQueryResponse(uint32_t entry, const char* name, uint32_t cls, u
                                uint32_t buyPrice, uint32_t sellPrice, uint32_t inventoryType,
                                uint32_t spellId, uint32_t spellTrigger, uint32_t startQuest,
                                uint32_t armor = 0,
-                               const std::vector<std::pair<uint32_t, int32_t>>& stats = {}) {
+                               const std::vector<std::pair<uint32_t, int32_t>>& stats = {},
+                               uint32_t delayMs = 0, uint32_t flags = 0, bool withBuyCount = true,
+                               float damageMin = 0, float damageMax = 0, uint32_t lockId = 0xAABBCCDD) {
     Writer packet;
     packet.u32(entry);
     packet.u32(cls); packet.u32(subclass); packet.u32(0);  // class, subclass, sound override
     packet.cstr(name);
     packet.cstr(""); packet.cstr(""); packet.cstr("");
-    packet.u32(987); packet.u32(3); packet.u32(0x11); packet.u32(0x22);
-    packet.u32(2);  // BuyCount
+    packet.u32(987); packet.u32(3); packet.u32(flags); packet.u32(0x22);
+    if (withBuyCount) packet.u32(2);
     packet.u32(buyPrice); packet.u32(sellPrice); packet.u32(inventoryType);
     packet.u32(0xFFFFFFFFu); packet.u32(0xFFFFFFFFu);  // allowable class / race
     packet.u32(37); packet.u32(12); packet.u32(0); packet.u32(0);
@@ -62,11 +64,16 @@ static Bytes itemQueryResponse(uint32_t entry, const char* name, uint32_t cls, u
     packet.u32(0); packet.u32(20); packet.u32(0);  // max count, stack, container slots
     packet.u32(static_cast<uint32_t>(stats.size()));
     for (const auto& stat : stats) { packet.u32(stat.first); packet.u32(static_cast<uint32_t>(stat.second)); }
+    for (size_t i = stats.size(); i < 10; ++i) { packet.u32(0); packet.u32(0); }
     packet.u32(0); packet.u32(0);  // scaling stat distribution / value
-    for (int i = 0; i < 2; ++i) { packet.f32(0); packet.f32(0); packet.u32(0); }
+    for (int i = 0; i < 2; ++i) {
+        packet.f32(i == 0 ? damageMin : 0);
+        packet.f32(i == 0 ? damageMax : 0);
+        packet.u32(0);
+    }
     packet.u32(armor);
     for (int i = 0; i < 6; ++i) packet.u32(0);  // resistances
-    packet.u32(0); packet.u32(0);                // delay, ammo
+    packet.u32(delayMs); packet.u32(0);           // delay, ammo
     packet.f32(0);  // ranged range modifier
     for (int i = 0; i < 5; ++i) {
         packet.u32(i == 0 ? spellId : 0);
@@ -75,7 +82,7 @@ static Bytes itemQueryResponse(uint32_t entry, const char* name, uint32_t cls, u
     }
     packet.u32(1); packet.cstr("Test item description");
     packet.u32(0); packet.u32(0); packet.u32(0);  // page text, language, material
-    packet.u32(startQuest); packet.u32(0xAABBCCDD);  // start quest, lock id
+    packet.u32(startQuest); packet.u32(lockId);  // start quest, lock id
     for (int i = 0; i < 6; ++i) packet.u32(0);  // material, sheath, random property/suffix, block, item set
     packet.u32(0x12345678);  // max durability
     return packet.b;
@@ -92,6 +99,7 @@ int main() {
             {6948, 0, 0, 1000, 250, 0, 8690, 0, 0, "Hearthstone"},
             {118, 0, 1, 150, 35, 0, 439, 0, 0, "Minor Healing Potion"},
             {117, 0, 5, 1, 0, 0, 433, 0, 0, "Tough Jerky"},
+            {159, 0, 1, 50, 12, 0, 430, 0, 0, "Refreshing Spring Water"},
             {1972, 12, 0, 25, 6, 0, 0, 0, 783, "Furlbrow's Deed"},
             {16114, 12, 0, 30, 7, 0, 19938, 0, 0, "Foreman's Blackjack"},
             {900001, 0, 0, 123, 45, 0, 90001, 5, 0, "Trigger five item"},
@@ -112,16 +120,72 @@ int main() {
             CHECK(info && info->lockId == 0xAABBCCDD && info->maxDurability == 0x12345678,
                   "%s fields following startQuest remain aligned", fixture.name);
             CHECK(info && info->usable(), "%s usability is derived from its parsed item data", fixture.name);
+            if (fixture.cls == 0)
+                CHECK(info && itemNeedsUseAction(info) && !info->equippable(),
+                      "%s uses the consumable Use action rather than Equip", fixture.name);
         }
+
+        const Bytes weapon = itemQueryResponse(900002, "Lanza larga de intendente de milicia", 2, 6, 2500, 625, 17,
+                                               0, 0, 0, 0, {}, 2800, 0, true, 25.0f, 38.0f);
+        query.handle(0x058, weapon, 2);
+        const ItemInfo* weaponInfo = query.itemInfoIfKnown(900002);
+        CHECK(weaponInfo && weaponInfo->flags == 0 && weaponInfo->inventoryType == 17 &&
+                  weaponInfo->delayMs == 2800 && weaponInfo->dmgMin == 25.0f && weaponInfo->dmgMax == 38.0f,
+              "WotLK weapon payload retains flags, main-hand slot, damage, and 2800 ms delay");
+        CHECK(weaponInfo && std::all_of(weaponInfo->resist, weaponInfo->resist + 6,
+                                        [](int32_t resistance) { return resistance == 0; }),
+              "weapon delay does not leak into any resistance");
+        CHECK(weaponInfo && weaponInfo->equippable() && !weaponInfo->needsUseAction(),
+              "parsed weapon selects Equip rather than Use");
+        if (weaponInfo) {
+            const std::vector<std::string> lines = itemTooltip(*weaponInfo, nullptr, query.spellNames);
+            CHECK(std::find(lines.begin(), lines.end(), "Two-Hand  Polearm") != lines.end() &&
+                      std::find(lines.begin(), lines.end(), "25 - 38 Damage  Speed 2.80") != lines.end() &&
+                      std::find(lines.begin(), lines.end(), "+2800 Arcane Resistance") == lines.end(),
+                  "weapon tooltip uses its inventory type and delay, not a resistance value");
+        }
+
+        const Bytes noBuyCountWeapon = itemQueryResponse(900003, "No-count WotLK weapon", 2, 6, 2500, 625, 17,
+                                                         0, 0, 0, 0, {}, 2800, 0, false, 25.0f, 38.0f);
+        query.handle(0x058, noBuyCountWeapon, 4);
+        const ItemInfo* noBuyCountInfo = query.itemInfoIfKnown(900003);
+        CHECK(noBuyCountInfo && noBuyCountInfo->buyPrice == 2500 && noBuyCountInfo->sellPrice == 625 &&
+                  noBuyCountInfo->inventoryType == 17 && noBuyCountInfo->delayMs == 2800,
+              "WotLK server variant without BuyCount is detected before caching");
+
+        const Bytes hearthstone = itemQueryResponse(6948, "Hearthstone", 0, 0, 1000, 250, 0, 8690, 0, 0,
+                                                    0, {}, 0, 0, true, 0, 0, 0);
+        query.handle(0x058, hearthstone, 3);
+        const ItemInfo* hearthInfo = query.itemInfoIfKnown(6948);
+        CHECK(hearthInfo && hearthInfo->flags == 0 && hearthInfo->inventoryType == 0 &&
+                  hearthInfo->spellId[0] == 8690 && hearthInfo->delayMs == 0 &&
+                  std::all_of(hearthInfo->resist, hearthInfo->resist + 6,
+                              [](int32_t resistance) { return resistance == 0; }),
+              "Hearthstone payload retains its use spell and zero flags, slot, delay, and resistances");
+        CHECK(hearthInfo && itemNeedsUseAction(hearthInfo) && !hearthInfo->equippable() &&
+                  !hearthInfo->openable() && hearthInfo->maxCount != 1,
+              "parsed Hearthstone selects Use without Locked or Unique");
+        if (hearthInfo) {
+            const std::vector<std::string> lines = itemTooltip(*hearthInfo, nullptr, query.spellNames);
+            CHECK(std::find(lines.begin(), lines.end(), "Locked") == lines.end() &&
+                      std::find(lines.begin(), lines.end(), "Unique") == lines.end(),
+                  "Hearthstone tooltip does not gain shifted Locked or Unique lines");
+        }
+        const ItemInfo* potionInfo = query.itemInfoIfKnown(118);
+        CHECK(potionInfo && potionInfo->spellId[0] == 439 && itemNeedsUseAction(potionInfo) &&
+                  !potionInfo->equippable(),
+              "parsed potion spell and consumable class select Use");
 
         const Bytes clothPants = itemQueryResponse(1001, "Pantalones deshilachados", 4, 1, 100, 25, 7,
                                                    0, 0, 0, 8, {{7, 11}, {5, 4}});
-        query.handle(0x058, clothPants, 2);
+        query.handle(0x058, clothPants, 5);
         const ItemInfo* pants = query.itemInfoIfKnown(1001);
         CHECK(pants && pants->name == "Pantalones deshilachados" && pants->cls == 4 && pants->subclass == 1,
               "cloth pants retain their name, armor class, and Cloth subclass");
         CHECK(pants && pants->inventoryType == 7 && pants->quality == 3 && pants->armor == 8,
               "cloth pants retain Legs slot, Rare quality, and armor");
+        CHECK(pants && pants->equippable() && !pants->needsUseAction(),
+              "parsed armor selects Equip rather than Use");
         CHECK(pants && pants->statType[0] == 7 && pants->statValue[0] == 11 &&
               pants->statType[1] == 5 && pants->statValue[1] == 4,
               "cloth pants retain WotLK stat type/value pairs");
